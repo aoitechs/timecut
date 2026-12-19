@@ -1,115 +1,125 @@
- <!DOCTYPE html>
- <html lang="zh-CN">
- <head>
- <meta charset="UTF-8">
- <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0f172a">
- <title>TimeCut - 监控录像管理</title>
- <link rel="icon" href="logo.png">
- <script src="https://cdn.tailwindcss.com"></script>
- <script>
- tailwind.config = {
-   darkMode: 'class',
-   theme: {
-     extend: {
-       colors: {
-         timecut: { 900: '#0f172a', 800: '#1e293b', 700: '#334155', 600: '#475569', 500: '#64748b', 400: '#94a3b8', 300: '#cbd5e1', 200: '#e2e8f0', 100: '#f1f5f9', },
-         accent: { 50: '#eff6ff', 100: '#dbeafe', 200: '#bfdbfe', 300: '#93c5fd', 400: '#60a5fa', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', }
-       }
-     }
-   }
- }
- </script>
- <style>
- * { margin: 0; padding: 0; box-sizing: border-box; }
- html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
- .sidebar { width: 240px; min-width: 240px; }
- .nav-link { transition: all 0.15s; }
- .nav-link:hover { background: #1e293b; }
- .nav-link.active { background: #2563eb20; color: #60a5fa; border-right: 3px solid #3b82f6; }
- .page { display: none; }
- .page.active { display: block; }
- .stat-card { transition: transform 0.15s; }
- .stat-card:hover { transform: translateY(-2px); }
- .btn { transition: all 0.15s; cursor: pointer; }
- .btn:active { transform: scale(0.97); }
- .loading { opacity: 0.5; pointer-events: none; }
- .toast { z-index: 9999; }
- ::-webkit-scrollbar { width: 6px; }
- ::-webkit-scrollbar-track { background: transparent; }
- ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
- .video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
- @media (max-width: 640px) { .video-grid { grid-template-columns: 1fr; } }
- input[type="date"] { color-scheme: dark; }
- .btn:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
- @keyframes pulse-soft { 0%,100% { opacity: .45; } 50% { opacity: .8; } }
- .skeleton { animation: pulse-soft 1.4s ease-in-out infinite; background: #1e293b; border-radius: 12px; }
- @media (max-width: 768px) { .sidebar { width: 56px; min-width: 56px; } .sidebar .nav-label { display: none; } .sidebar .logo-text { display: none; } }
- </style>
- </head>
- <body class="bg-timecut-900 text-timecut-200 h-full flex">
- 
- <!-- ===== 侧边栏 ===== -->
- <nav class="sidebar bg-timecut-800 border-r border-timecut-700 flex flex-col h-full">
-   <div class="h-14 px-4 border-b border-timecut-700 flex items-center gap-3">
-     <img src="logo.png" class="w-8 h-8 rounded-lg object-cover" alt="TimeCut">
-     <span class="logo-text font-semibold text-timecut-100 text-lg">TimeCut</span>
-   </div>
-   <div class="flex-1 py-3">
-     <a href="#dashboard" class="nav-link active flex items-center gap-3 px-4 py-2.5 text-sm text-timecut-400" data-page="dashboard">
-       <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
-       <span class="nav-label">仪表盘</span>
-     </a>
-     <a href="#live" class="nav-link flex items-center gap-3 px-4 py-2.5 text-sm text-timecut-400" data-page="live">
-       <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
-       <span class="nav-label">实时画面</span>
-     </a>
-     <a href="#recordings" class="nav-link flex items-center gap-3 px-4 py-2.5 text-sm text-timecut-400" data-page="recordings">
-       <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
-       <span class="nav-label">录像回看</span>
-     </a>
-     <a href="#highlights" class="nav-link flex items-center gap-3 px-4 py-2.5 text-sm text-timecut-400" data-page="highlights">
-      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
-      <span class="nav-label">精华视频</span>
-    </a>
-    <a href="#diary" class="nav-link flex items-center gap-3 px-4 py-2.5 text-sm text-timecut-400" data-page="diary">
-      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-      <span class="nav-label">日记</span>
-    </a>
-    <a href="#settings" class="nav-link flex items-center gap-3 px-4 py-2.5 text-sm text-timecut-400" data-page="settings">
-       <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-       <span class="nav-label">系统设置</span>
-     </a>
-   </div>
-   <div class="p-4 border-t border-timecut-700 text-xs text-timecut-500">
-     <div class="flex items-center gap-2 mb-1">
-       <span class="w-2 h-2 rounded-full" id="status-dot"></span>
-       <span id="status-text">检查中...</span>
-     </div>
-     <span>TimeCut v0.7.5</span>
-   </div>
- </nav>
- 
- <!-- ===== 主内容区 ===== -->
- <main class="flex-1 flex flex-col h-full overflow-hidden">
-   <!-- 顶部栏 -->
-   <header class="h-14 border-b border-timecut-700 flex items-center justify-between px-6 shrink-0">
-     <h1 class="text-lg font-semibold text-timecut-100" id="page-title">仪表盘</h1>
-     <div class="flex items-center gap-3">
-       <span class="text-xs text-timecut-500" id="clock"></span>
-     </div>
-   </header>
- 
-   <!-- 页面内容 -->
-   <div class="flex-1 overflow-y-auto p-6" id="page-content">
-     <!-- 各页面由 JS 动态渲染 -->
-   </div>
- </main>
- 
- <!-- ===== Toast 容器 ===== -->
- <div id="toast-container" class="toast fixed top-4 right-4 flex flex-col gap-2"></div>
- 
- <script src="js/app.js"></script>
- </body>
- </html>
+<meta name="theme-color" content="#1a1b2e">
+<title>TimeCut - 监控精华</title>
+<link rel="icon" href="logo.png">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config={darkMode:'class',theme:{extend:{colors:{
+timecut:{900:'#17182b',800:'rgba(255,255,255,0.07)',700:'rgba(255,255,255,0.13)',600:'#5b5f8a',500:'#8b8fc0',400:'#a8abd6',300:'#c9ccff',200:'#dfe1ff',100:'#f2f3ff'},
+accent:{50:'#f0edff',100:'#e0d9ff',200:'#c4b5fd',300:'#a78bfa',400:'#8b7cff',500:'#7c6cff',600:'#6d5cff',700:'#5a4ae0'}}}}}
+</script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif}
+body{background:linear-gradient(135deg,#1a1b2e 0%,#232946 45%,#1e2a3a 100%);color:#eef0ff;min-height:100vh}
+.blob{position:fixed;border-radius:50%;filter:blur(70px);pointer-events:none;z-index:0}
+.b1{width:420px;height:420px;background:#6d5cff;top:-160px;right:8%;opacity:.4}
+.b2{width:340px;height:340px;background:#00c2a8;bottom:-140px;left:4%;opacity:.22}
+.glass{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);border-radius:16px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+/* 旧模板卡片类统一玻璃化（直播/录像/日记/设置页共用） */
+.bg-timecut-800{background:rgba(255,255,255,.07)!important;backdrop-filter:blur(14px)}
+.border-timecut-700{border-color:rgba(255,255,255,.13)!important}
+.bg-timecut-900{background:rgba(10,10,24,.55)!important}
+.bg-timecut-700{background:rgba(255,255,255,.12)!important}
+.hover\:bg-timecut-600:hover{background:rgba(255,255,255,.18)!important}
+.rounded-xl{border-radius:16px!important}
+input,select,textarea{color-scheme:dark}
+input[type="date"]{color-scheme:dark}
+.nav-link{padding:6px 14px;border-radius:99px;color:#a8abd6;font-size:13.5px;transition:all .15s;white-space:nowrap}
+.nav-link:hover{color:#fff;background:rgba(255,255,255,.08)}
+.nav-link.active{background:rgba(255,255,255,.16);color:#fff;font-weight:600}
+.btn{transition:all .15s;cursor:pointer}
+.btn:active{transform:scale(.97)}
+.btn:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #7c6cff;outline-offset:2px}
+.toast{z-index:9999}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22);border-radius:3px}
+.video-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:1rem}
+@media(max-width:640px){.video-grid{grid-template-columns:1fr}}
+@keyframes pulse-soft{0%,100%{opacity:.45}50%{opacity:.8}}
+.skeleton{animation:pulse-soft 1.4s ease-in-out infinite;background:rgba(255,255,255,.08);border-radius:12px}
+.loading{opacity:.5;pointer-events:none}
+/* 指标卡 */
+.stat-num{font-size:24px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}
+.stat-num small{font-size:12px;color:#a8abd6;font-weight:400}
+.stat-label{font-size:11px;color:#a8abd6;font-weight:600;letter-spacing:1px;margin-bottom:5px}
+.stat-sub{font-size:11.5px;color:#b9bce0;margin-top:3px;line-height:1.45}
+.ok{color:#3ddc97}.warn{color:#ffd166}.run{color:#b3a8ff}.bad{color:#ff7c7c}
+.pill{font-size:11px;padding:2px 9px;border-radius:99px;font-weight:600;white-space:nowrap}
+.p-ok{background:rgba(61,220,151,.18);color:#3ddc97}
+.p-run{background:rgba(124,108,255,.28);color:#c4b5fd}
+.p-warn{background:rgba(255,209,102,.18);color:#ffd166}
+.p-bad{background:rgba(255,124,124,.18);color:#ff9c9c}
+.grad-btn{background:linear-gradient(135deg,#7c6cff,#5a8cff);color:#fff;font-weight:600;border-radius:99px;transition:all .15s;cursor:pointer}
+.grad-btn:hover{filter:brightness(1.12)}
+.bar{height:7px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#7c6cff,#00c2a8);transition:width .5s}
+/* 三栏布局：桌面高密度，窄屏收栏不挤压 */
+.dash-grid{display:grid;grid-template-columns:300px minmax(0,1fr) 300px;gap:12px;align-items:start}
+.hl-grid{display:grid;grid-template-columns:320px minmax(0,1fr);gap:12px;align-items:start}
+@media(max-width:1250px){.dash-grid{grid-template-columns:290px minmax(0,1fr)}.dash-side{grid-column:1/-1}}
+@media(max-width:900px){.dash-grid,.hl-grid{grid-template-columns:minmax(0,1fr)}}
+.stats-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:12px}
+@media(max-width:1250px){.stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* 日历 */
+.cal-head{display:flex;justify-content:space-between;align-items:center;font-size:13.5px;font-weight:600;margin-bottom:10px}
+.cal-nav{width:26px;height:26px;border-radius:8px;color:#a8abd6;cursor:pointer;font-size:15px;line-height:1}
+.cal-nav:hover{background:rgba(255,255,255,.1);color:#fff}
+.cal-week,.cal-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cal-week{font-size:11px;color:#8b8fc0;margin-bottom:6px}
+.cal-d{aspect-ratio:1.12;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12.5px;background:rgba(255,255,255,.04);color:#c9ccff;font-variant-numeric:tabular-nums}
+.cal-d i{width:5px;height:5px;border-radius:50%;margin-top:2px}
+.cal-d.has{background:rgba(61,220,151,.16);color:#fff;font-weight:600;cursor:pointer}.cal-d.has i{background:#3ddc97}
+.cal-d.miss{background:rgba(255,209,102,.16);color:#ffd166;font-weight:600;cursor:pointer}.cal-d.miss i{background:#ffd166}
+.cal-d.has:hover,.cal-d.miss:hover{filter:brightness(1.35)}
+.cal-d.today{outline:2px solid #7c6cff;outline-offset:-2px}
+.cal-d.dim{opacity:.28}
+.cal-legend{display:flex;gap:14px;font-size:11px;color:#a8abd6;margin-top:10px;flex-wrap:wrap}
+.cal-legend b{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}
+/* 精华小列表 */
+.hl-item{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:12px;background:rgba(255,255,255,.05)}
+.hl-item:hover{background:rgba(255,255,255,.09)}
+.hl-thumb{width:58px;height:34px;border-radius:8px;flex:none;object-fit:cover;background:linear-gradient(135deg,#3a4a7a,#6d5cff);cursor:pointer}
+.hl-meta{flex:1;min-width:0}
+.hl-meta b{font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hl-meta small{font-size:11.5px;color:#a8abd6}
+.kv-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:13px}
+.kv-row:last-child{border-bottom:none}
+.kv-row>span:first-child{color:#c9ccff}
+.card-title{font-size:12px;color:#a8abd6;font-weight:600;letter-spacing:1px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<div class="blob b1"></div><div class="blob b2"></div>
+<div class="relative z-10 max-w-[1600px] mx-auto px-4 sm:px-6 pb-8">
+  <!-- 顶部导航 -->
+  <header class="flex items-center gap-3 py-4 flex-wrap">
+    <img src="logo.png" class="w-9 h-9 rounded-[10px] object-cover" alt="TimeCut">
+    <span class="text-[17px] font-bold tracking-wide">TimeCut</span>
+    <span class="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-[#c9ccff]" id="version-badge">v1.0.0</span>
+    <nav class="flex items-center gap-1 ml-2 overflow-x-auto" id="top-nav">
+      <a href="#dashboard" class="nav-link active" data-page="dashboard">概览</a>
+      <a href="#highlights" class="nav-link" data-page="highlights">精华</a>
+      <a href="#recordings" class="nav-link" data-page="recordings">录像</a>
+      <a href="#live" class="nav-link" data-page="live">直播</a>
+      <a href="#diary" class="nav-link" data-page="diary">日记</a>
+      <a href="#settings" class="nav-link" data-page="settings">设置</a>
+    </nav>
+    <div class="ml-auto flex items-center gap-3 text-xs text-[#b9bce0]">
+      <span id="clock" class="hidden md:inline" style="font-variant-numeric:tabular-nums"></span>
+      <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-yellow-400" id="status-dot"></span><span id="status-text">检查中...</span></span>
+    </div>
+  </header>
+  <h1 class="sr-only" id="page-title">概览</h1>
+  <main id="page-content"></main>
+  <footer class="text-center text-[11px] text-[#8b8fc0] mt-8">TimeCut <span id="version-foot">v1.0.0</span> · NAS 监控精华生成</footer>
+</div>
+<div id="toast-container" class="toast fixed top-4 right-4 flex flex-col gap-2"></div>
+<script src="js/app.js?v=1.0.0"></script>
+</body>
+</html>
