@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from config import settings
+from version import VERSION
 from database import init_db, get_session, Camera
 from recorder import RecorderManager, RecordingCleaner
 from highlighter import HighlightScheduler
@@ -123,7 +124,7 @@ def _init_default_camera():
 app = FastAPI(
     title="TimeCut",
     description="NAS 监控摄像头录像与精华视频管理系统",
-    version="0.8.3",
+    version=VERSION,
     lifespan=lifespan,
 )
 
@@ -200,8 +201,17 @@ def health():
     return {
         "status": "ok",
         "recording": recorder.is_recording,
-        "version": "0.8.3",
+        "version": VERSION,
     }
+
+
+@app.middleware("http")
+async def static_cache_headers(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path.endswith((".html", ".js")) or path == "/":
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 static_dir = Path(__file__).parent / "web" / "static"
