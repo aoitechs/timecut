@@ -209,7 +209,7 @@ async function renderDashboard(el) {
       </div>
       <div class="glass p-4">
         <div class="card-title">精华视频 · 最近</div>
-        <div class="flex flex-col gap-1.5">
+        <div class="hl-list">
           ${(missing.missing || []).slice(-3).reverse().map(missingItemHtml).join('')}
           ${(highlights.items || []).map(hlItemHtml).join('') || '<div class="text-sm text-[#c3c6ea] py-8 text-center">暂无精华视频</div>'}
         </div>
@@ -489,7 +489,7 @@ async function renderHighlights(el) {
           <span class="card-title" style="margin:0">精华视频</span>
           <span class="text-xs text-[#c3c6ea]">已生成 ${data.total} 个${missing.count ? ` · <span class="warn">${missing.count} 天未生成</span>` : ''}</span>
         </div>
-        <div class="flex flex-col gap-1.5" id="hl-list">
+        <div class="hl-list" id="hl-list">
           ${hlListHtml()}
         </div>
       </div>
