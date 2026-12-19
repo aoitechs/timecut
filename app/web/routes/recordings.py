@@ -1,6 +1,7 @@
 """录像文件浏览 API"""
 
 import logging
+import re
 import subprocess
 import time
 
@@ -147,7 +148,7 @@ def get_available_dates():
     recordings_dir = settings.recordings_dir
     if not recordings_dir.exists():
         return {"dates": []}
-    dates = sorted((d.name for d in recordings_dir.iterdir() if d.is_dir()), reverse=True)
+    dates = sorted((d.name for d in recordings_dir.iterdir() if d.is_dir() and re.fullmatch(r"\d{4}-\d{2}-\d{2}", d.name)), reverse=True)
     return {"dates": dates}
 
 
