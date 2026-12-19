@@ -49,6 +49,7 @@ class SettingsUpdate(BaseModel):
     recording_interval_minutes: int | None = None
     recording_start_time: str | None = None
     recording_end_time: str | None = None
+    recording_enabled: bool | None = None
     highlight_duration_minutes: int | None = None
     highlight_max_segment_seconds: int | None = None
     highlight_max_segments_per_hour: int | None = None
@@ -86,6 +87,7 @@ def get_settings():
         "recording_interval_minutes": settings.recording_interval_minutes,
         "recording_start_time": settings.recording_start_time,
         "recording_end_time": settings.recording_end_time,
+        "recording_enabled": settings.recording_enabled,
         "highlight_duration_minutes": settings.highlight_duration_minutes,
         "highlight_max_segment_seconds": settings.highlight_max_segment_seconds,
         "highlight_max_segments_per_hour": settings.highlight_max_segments_per_hour,
@@ -336,6 +338,9 @@ def update_settings(data: SettingsUpdate):
     if data.recording_end_time is not None:
         settings.recording_end_time = data.recording_end_time
         changes["recording_end_time"] = data.recording_end_time
+    if data.recording_enabled is not None:
+        settings.recording_enabled = data.recording_enabled
+        changes["recording_enabled"] = data.recording_enabled
     if data.highlight_duration_minutes is not None:
         settings.highlight_duration_minutes = data.highlight_duration_minutes
         changes["highlight_duration_minutes"] = settings.highlight_duration_minutes
