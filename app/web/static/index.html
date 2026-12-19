@@ -3,6 +3,8 @@
  <head>
  <meta charset="UTF-8">
  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f172a">
  <title>TimeCut - 监控录像管理</title>
  <link rel="icon" href="logo.png">
  <script src="https://cdn.tailwindcss.com"></script>
@@ -38,6 +40,11 @@
  ::-webkit-scrollbar-track { background: transparent; }
  ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
  .video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
+ @media (max-width: 640px) { .video-grid { grid-template-columns: 1fr; } }
+ input[type="date"] { color-scheme: dark; }
+ .btn:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+ @keyframes pulse-soft { 0%,100% { opacity: .45; } 50% { opacity: .8; } }
+ .skeleton { animation: pulse-soft 1.4s ease-in-out infinite; background: #1e293b; border-radius: 12px; }
  @media (max-width: 768px) { .sidebar { width: 56px; min-width: 56px; } .sidebar .nav-label { display: none; } .sidebar .logo-text { display: none; } }
  </style>
  </head>
