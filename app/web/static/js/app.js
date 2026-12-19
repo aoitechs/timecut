@@ -204,6 +204,7 @@ function hlItemHtml(h) {
     <img class="hl-thumb" src="/api/highlights/${h.id}/thumbnail" loading="lazy" onclick="playHighlight(${h.id}, '${h.date}')" onerror="this.removeAttribute('src')" alt="">
     <div class="hl-meta"><b>${label}</b><small>${h.duration_min} 分钟 · ${h.clip_count} 个片段 · ${h.file_size_mb} MB · ${strategyLabel(h.strategy)}</small></div>
     <span class="pill p-ok">已生成</span>
+    ${h.recordings_count ? `<button onclick="cleanupRecordings('${h.date}', ${h.recordings_count}, ${h.recordings_size_mb})" class="btn text-xs px-2.5 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/30 text-amber-300" title="删除该日原始录像，保留精华视频">清理原录像</button>` : ''}
     <button onclick="playHighlight(${h.id}, '${h.date}')" class="btn text-xs px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white">播放</button>
     <button onclick="deleteHighlight(${h.id})" class="btn text-xs px-2.5 py-1.5 rounded-full bg-red-500/15 hover:bg-red-500/30 text-red-300">删除</button>
   </div>`;
@@ -780,6 +781,25 @@ async function pollJobProgress() {
   if (jobPollTimer) { clearInterval(jobPollTimer); jobPollTimer = null; }
 }
 
+window.cleanupRecordings = async function(date, count, sizeMb) {
+  const sizeText = sizeMb >= 1024 ? `${(sizeMb / 1024).toFixed(2)} GB` : `${sizeMb} MB`;
+  if (!await showConfirm({
+    title: '清理原录像',
+    message: `确定删除 <b>${escapeHtml(date)}</b> 的原始录像？<br>共 <b>${count} 个文件 · ${sizeText}</b>，精华视频会保留。<br><span class="confirm-sub">⚠ 删除后不可恢复，且无法重新生成该日精华。</span>`,
+    confirmText: '清理原录像', danger: true,
+  })) return;
+  try {
+    const res = await fetch(`/api/recordings/by-date/${date}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    const freed = data.freed_gb >= 1 ? `${data.freed_gb} GB` : `${data.freed_mb} MB`;
+    toast(`已清理 ${date} 原录像，释放 ${freed}`, 'success');
+    const page = location.hash.slice(1) || 'dashboard';
+    if (page === 'dashboard') renderDashboard(document.getElementById('page-content'));
+    else renderHighlights(document.getElementById('page-content'));
+  } catch (e) { toast(`清理失败: ${e.message}`, 'error'); }
+};
+
 window.deleteHighlight = async function(id) {
    if (!await showConfirm({ title: '删除精华视频', message: '确定删除这个精华视频？<br><span class="confirm-sub">删除后无法恢复，原始录像不受影响。</span>', confirmText: '删除', danger: true })) return;
    try {
@@ -953,6 +973,14 @@ async function renderSettings(el) {
           ${toggleHtml('s-diary-toggle', 'toggleDiary', s.diary_enabled)}
         </div>
         <div class="switch-row">
+          <div><div class="sw-label">空镜头粗扫跳过</div><div class="sw-hint">开：只解关键帧判静止，空文件跳过精扫，分析大幅提速。关：每文件全量精扫。</div></div>
+          ${toggleHtml('s-coarse-toggle', 'toggleCoarse', s.coarse_scan_enabled !== false)}
+        </div>
+        <div class="switch-row">
+          <div><div class="sw-label">分析结果缓存</div><div class="sw-hint">开：scene/YOLO 结果落盘，补生成和重跑免重复分析。</div></div>
+          ${toggleHtml('s-cache-toggle', 'toggleAnalysisCache', s.analysis_cache_enabled !== false)}
+        </div>
+        <div class="switch-row">
           <div><div class="sw-label">硬件解码</div><div class="sw-hint">${vaapi ? 'VAAPI 硬解已启用（.env 配置），场景检测走 GPU。' : '当前 CPU 解码；在 .env 设 TIMECUT_FFMPEG_HWACCEL=vaapi 并直通 /dev/dri 后重启生效。'}</div></div>
           <span class="pill ${vaapi ? 'p-ok' : 'p-warn'}">${vaapi ? 'VAAPI' : 'CPU'}</span>
         </div>
@@ -1037,6 +1065,8 @@ window.toggleHighlight = function() { flipToggle('s-highlight-toggle'); };
 window.toggleRecordingEnabled = function() { flipToggle('s-recording-toggle'); };
 window.toggleDiary = function() { flipToggle('s-diary-toggle'); };
 window.toggleYolo = function() { flipToggle('s-yolo-toggle'); };
+window.toggleCoarse = function() { flipToggle('s-coarse-toggle'); };
+window.toggleAnalysisCache = function() { flipToggle('s-cache-toggle'); };
 
 window.toggleAiConfig = function() {
   const cfg = document.getElementById('ai-config');
@@ -1156,6 +1186,8 @@ window.saveSettings = async function() {
      highlight_max_segment_seconds: parseInt(document.getElementById('s-hl-seg')?.value) || 20,
      highlight_max_segments_per_hour: parseInt(document.getElementById('s-hl-perhour')?.value) || 2,
      yolo_enabled: document.getElementById('s-yolo-toggle')?.classList.contains('on'),
+     coarse_scan_enabled: document.getElementById('s-coarse-toggle')?.classList.contains('on'),
+     analysis_cache_enabled: document.getElementById('s-cache-toggle')?.classList.contains('on'),
      highlight_schedule_time: document.getElementById('s-hl-time')?.value,
      detection_sensitivity: parseInt(document.getElementById('s-sensitivity')?.value),
      ai_enabled: document.getElementById('s-ai-on')?.checked,
