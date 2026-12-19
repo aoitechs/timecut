@@ -2,6 +2,7 @@
 
 import logging
 import subprocess
+import time
 
 from fastapi import APIRouter, Query, HTTPException, Response
 from fastapi.responses import FileResponse
@@ -63,8 +64,16 @@ def list_recordings(
         session.close()
 
 
+_last_purge_at = 0.0
+
+
 def _purge_missing_recordings(session):
-    """删除数据库中文件已不存在的记录（用户在文件系统删除录像后保持列表干净）"""
+    """删除数据库中文件已不存在的记录（10 分钟最多全表检查一次，避免每次列表请求都扫全表+stat）"""
+    global _last_purge_at
+    now = time.monotonic()
+    if now - _last_purge_at < 600:
+        return
+    _last_purge_at = now
     try:
         rows = session.query(Recording).all()
         missing = [
@@ -129,7 +138,8 @@ def recording_thumbnail(recording_id: int):
             logger.warning(f"生成缩略图失败: {e}")
         if not thumb_path.exists() or thumb_path.stat().st_size == 0:
             return Response(status_code=204)
-    return FileResponse(str(thumb_path), media_type="image/jpeg")
+    return FileResponse(str(thumb_path), media_type="image/jpeg",
+                        headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/dates")
@@ -141,9 +151,15 @@ def get_available_dates():
     return {"dates": dates}
 
 
+_stats_cache = {"at": 0.0, "data": None}
+
+
 @router.get("/stats")
 def get_recording_stats():
-    """统计录像总数与占用空间（按文件系统实时统计，数据库中的 file_size 可能过期）"""
+    """统计录像总数与占用空间（60 秒缓存，避免每次请求全盘 rglob）"""
+    now = time.monotonic()
+    if _stats_cache["data"] is not None and now - _stats_cache["at"] < 60:
+        return _stats_cache["data"]
     rec_dir = settings.recordings_dir
     total_bytes = 0
     total_count = 0
@@ -154,8 +170,10 @@ def get_recording_stats():
                 total_bytes += f.stat().st_size
             except OSError:
                 pass
-    return {
+    data = {
         "total_recordings": total_count,
         "total_size_gb": round(total_bytes / 1024 / 1024 / 1024, 2),
         "retention_days": settings.recording_retention_days,
     }
+    _stats_cache.update(at=now, data=data)
+    return data
