@@ -132,6 +132,20 @@ input[type=range].slider::-webkit-slider-thumb{-webkit-appearance:none;width:17p
 .ghost-btn{background:rgba(255,255,255,.1);color:#dfe1ff;border-radius:99px;padding:5px 12px;font-size:12px;cursor:pointer;transition:all .15s;border:none}
 .ghost-btn:hover{background:rgba(255,255,255,.18)}
 .save-bar{position:sticky;bottom:14px;display:flex;justify-content:flex-end;margin-top:12px}
+/* 自定义确认框 */
+.confirm-overlay{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(8,8,20,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:0;transition:opacity .18s}
+.confirm-overlay.show{opacity:1}
+.confirm-card{width:100%;max-width:400px;padding:22px 24px 18px;transform:translateY(8px) scale(.98);transition:transform .18s}
+.confirm-overlay.show .confirm-card{transform:none}
+.confirm-title{font-size:16.5px;font-weight:700;color:#f5f6ff;margin-bottom:8px}
+.confirm-msg{font-size:14.5px;color:#e3e5ff;line-height:1.65}
+.confirm-sub{font-size:12.5px;color:#c3c6ea}
+.confirm-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.confirm-cancel{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.20);color:#eef0ff;font-size:14px;font-weight:600;padding:8px 20px;border-radius:99px;cursor:pointer;transition:all .15s}
+.confirm-cancel:hover{background:rgba(255,255,255,.18)}
+.confirm-ok{font-size:14px;padding:8px 22px;border:none}
+.confirm-danger{background:linear-gradient(135deg,#e05252,#c93a5e);color:#fff;font-weight:600;border-radius:99px;cursor:pointer;transition:all .15s}
+.confirm-danger:hover{filter:brightness(1.12)}
 .card-title{font-size:13.5px;color:#dfe1ff;font-weight:600;letter-spacing:1px;margin-bottom:10px}
 </style>
 </head>
