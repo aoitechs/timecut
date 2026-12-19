@@ -8,6 +8,7 @@
 """
 
 import logging
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -77,53 +78,6 @@ class PersonDetector:
         return hits
 
 
-def extract_frames_batch(video_path: Path, start: float, end: float,
-                         frames: int) -> list[bytes | None] | None:
-    """一次 ffmpeg 抽取 [start, end] 内均匀分布的 frames 帧 JPEG。
-
-    成功返回与 frames 等长的列表（个别帧缺失为 None）；
-    整体失败返回 None，调用方回退逐帧抽取。
-    """
-    duration = end - start
-    if frames <= 0 or duration <= 0:
-        return None
-    fps = frames / duration
-    with tempfile.TemporaryDirectory(prefix="timecut_yolo_") as td:
-        pattern = str(Path(td) / "f_%04d.jpg")
-        cmd = [
-            "ffmpeg", "-y", "-v", "error",
-            "-ss", f"{start:.3f}", "-i", str(video_path),
-            "-t", f"{duration:.3f}",
-            "-vf", f"fps={fps:.6f},scale=640:-1",
-            "-q:v", "5", pattern,
-        ]
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.PIPE, text=True)
-        job.register_proc(proc)
-        try:
-            _, stderr = proc.communicate(timeout=300)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.communicate()
-            logger.warning(f"YOLO 批量抽帧超时: {video_path.name}")
-            return None
-        finally:
-            job.unregister_proc(proc)
-        if job.is_cancelled():
-            raise JobCancelled()
-        files = sorted(Path(td).glob("f_*.jpg"))
-        if proc.returncode != 0 or not files:
-            logger.warning(
-                f"YOLO 批量抽帧失败 rc={proc.returncode}: {(stderr or '')[-300:]}")
-            return None
-        jpegs: list[bytes | None] = []
-        for i in range(frames):
-            if i < len(files) and files[i].stat().st_size > 0:
-                jpegs.append(files[i].read_bytes())
-            else:
-                jpegs.append(None)
-        return jpegs
-
     def _frame_has_person(self, jpeg: bytes) -> bool:
         """判断一帧 JPEG 是否检测到人（存在任一 > 置信度阈值的 person 框）"""
         arr = np.frombuffer(jpeg, dtype=np.uint8)
@@ -157,3 +111,81 @@ def extract_frames_batch(video_path: Path, start: float, end: float,
         top, left = (MODEL_INPUT_SIZE - nh) // 2, (MODEL_INPUT_SIZE - nw) // 2
         canvas[top:top + nh, left:left + nw] = resized
         return canvas
+
+
+def extract_frames_batch(video_path: Path, start: float, end: float,
+                         frames: int) -> list[bytes | None] | None:
+    """一次 ffmpeg 抽取 [start, end] 内均匀分布的 frames 帧 JPEG。
+
+    成功返回与 frames 等长的列表（个别帧缺失为 None）；
+    整体失败返回 None，调用方回退逐帧抽取。
+    """
+    duration = end - start
+    if frames <= 0 or duration <= 0:
+        return None
+    fps = frames / duration
+    with tempfile.TemporaryDirectory(prefix="timecut_yolo_") as td:
+        pattern = str(Path(td) / "f_%04d.jpg")
+        # 优先 VAAPI 硬解（与精扫一致）：CPU 解 4K HEVC 全片段是 YOLO 阶段
+        # 主要耗时，254 个片段 4 路并行曾耗近 17 分钟。失败回退 CPU 重试。
+        hwaccel = os.environ.get("TIMECUT_FFMPEG_HWACCEL", "").lower()
+        attempts = []
+        if hwaccel == "vaapi":
+            attempts.append([
+                "ffmpeg", "-y", "-v", "error",
+                "-hwaccel", "vaapi",
+                "-hwaccel_device", os.environ.get(
+                    "TIMECUT_VAAPI_DEVICE", "/dev/dri/renderD128"),
+                "-hwaccel_output_format", "vaapi",
+                "-ss", f"{start:.3f}", "-i", str(video_path),
+                "-t", f"{duration:.3f}",
+                "-vf", f"fps={fps:.6f},scale_vaapi=w=640:h=-2,"
+                       "hwdownload,format=nv12",
+                "-q:v", "5", pattern,
+            ])
+        attempts.append([
+            "ffmpeg", "-y", "-v", "error",
+            "-ss", f"{start:.3f}", "-i", str(video_path),
+            "-t", f"{duration:.3f}",
+            "-vf", f"fps={fps:.6f},scale=640:-1",
+            "-q:v", "5", pattern,
+        ])
+        # 超时按片段时长比例：硬解下数秒完成，CPU 慢解也不该等满 300 秒
+        timeout = max(30.0, min(180.0, duration * 2))
+        files = []
+        stderr = ""
+        for cmd in attempts:
+            for old in Path(td).glob("f_*.jpg"):
+                old.unlink()
+            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE, text=True)
+            job.register_proc(proc)
+            try:
+                _, stderr = proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                logger.warning(
+                    f"YOLO 批量抽帧超时({timeout:.0f}s): {video_path.name}")
+                stderr = "timeout"
+                continue
+            finally:
+                job.unregister_proc(proc)
+            if job.is_cancelled():
+                raise JobCancelled()
+            files = sorted(Path(td).glob("f_*.jpg"))
+            if proc.returncode == 0 and files:
+                break
+            logger.warning(
+                f"YOLO 批量抽帧失败 rc={proc.returncode}: {(stderr or '')[-300:]}")
+            files = []
+        if not files:
+            return None
+        jpegs: list[bytes | None] = []
+        for i in range(frames):
+            if i < len(files) and files[i].stat().st_size > 0:
+                jpegs.append(files[i].read_bytes())
+            else:
+                jpegs.append(None)
+        return jpegs
+
