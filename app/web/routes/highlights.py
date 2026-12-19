@@ -54,9 +54,27 @@ def list_highlights(page: int = Query(1, ge=1), page_size: int = Query(50, ge=1,
             query = query.order_by(Highlight.date.asc(), Highlight.id.asc())
         total = query.count()
         records = query.offset((page - 1) * page_size).limit(page_size).all()
-        return {
-            "total": total, "page": page, "page_size": page_size,
-            "items": [{
+        # 该日原始录像是否还在（前端据此显示「清理原录像」按钮）
+        rec_stats: dict[str, tuple[int, int]] = {}
+
+        def recordings_of(date: str) -> tuple[int, int]:
+            if date not in rec_stats:
+                count = size = 0
+                day_dir = settings.recordings_dir / date
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date or "") and day_dir.is_dir():
+                    for f in day_dir.glob("*.mp4"):
+                        count += 1
+                        try:
+                            size += f.stat().st_size
+                        except OSError:
+                            pass
+                rec_stats[date] = (count, size)
+            return rec_stats[date]
+
+        items = []
+        for h in records:
+            rec_count, rec_size = recordings_of(h.date)
+            items.append({
                 "id": h.id, "camera_id": h.camera_id, "file_path": h.file_path,
                 "file_size": h.file_size,
                 "file_size_mb": round(h.file_size / 1024 / 1024, 1) if h.file_size else 0,
@@ -65,8 +83,10 @@ def list_highlights(page: int = Query(1, ge=1), page_size: int = Query(50, ge=1,
                 "date": h.date, "clip_count": h.clip_count,
                 "strategy": h.strategy,
                 "created_at": h.created_at.isoformat() if h.created_at else None,
-            } for h in records],
-        }
+                "recordings_count": rec_count,
+                "recordings_size_mb": round(rec_size / 1024 / 1024, 1),
+            })
+        return {"total": total, "page": page, "page_size": page_size, "items": items}
     finally:
         session.close()
 
