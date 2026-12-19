@@ -43,7 +43,7 @@ function toast(msg, type = 'info') {
  }
  
  // ── 导航 ──
- const PAGES = ['dashboard', 'live', 'recordings', 'highlights', 'diary', 'settings'];
+ const PAGES = ['dashboard', 'live', 'recordings', 'highlights', 'settings']; // 日记默认关，导航隐藏（设置里开启后仍可通过 #diary 访问需改此处）
 const PAGE_TITLES = { dashboard: '概览', live: '直播', recordings: '录像', highlights: '精华', diary: '日记', settings: '设置' };
  
  function navigate(page) {
@@ -197,10 +197,10 @@ async function renderDashboard(el) {
       <div class="glass p-4"><div class="stat-label">存储空间</div>
         <div class="stat-num">${diskPct != null ? diskPct + '<small>%</small>' : '—'}</div>
         <div class="stat-sub">${stats.disk_free_gb != null ? `可用 ${stats.disk_free_gb} GB / 共 ${stats.disk_total_gb} GB` : '无法读取'}</div></div>
-      <div class="glass p-4"><div class="stat-label">录制状态</div>
-        <div class="stat-num ${health.recording ? 'ok' : 'warn'}">${health.recording ? '● 录像中' : '● 已停止'}</div>
-        <div class="stat-sub">${escapeHtml(settings.camera_name || '未设置摄像头')}</div>
-        <button onclick="toggleRecording()" class="btn mt-2 text-xs px-3 py-1.5 rounded-full ${health.recording ? 'bg-red-500/20 text-red-300 hover:bg-red-500/30' : 'grad-btn'}">${health.recording ? '■ 停止录制' : '● 开始录制'}</button></div>
+      <div class="glass p-4"><div class="stat-label">下次自动生成</div>
+        <div class="stat-num">${settings.highlight_enabled ? settings.highlight_schedule_time : '已关闭'}</div>
+        <div class="stat-sub">${(highlights.items || [])[0] ? `最近精华 ${(highlights.items)[0].date}` : '暂无精华'} · ${escapeHtml(settings.camera_name || '')}</div>
+        <div class="stat-sub">${health.recording ? 'RTSP 录制中' : '瘦身模式 · 外部录像'}</div></div>
     </div>
     <div class="dash-grid">
       <div class="glass p-4">
@@ -507,7 +507,7 @@ window.backfillMissing = async function(dates) {
 };
 
 // ══════════ 生成任务进度面板（多 tab：精华视频 / 日记，进度条 + 滚动日志）══════════
-const JOB_TABS = { highlight: '精华视频', diary: '日记' };
+const JOB_TABS = { highlight: '精华视频' }; // 瘦身版只显示精华任务
 let jobTimer = null;
 let jobLogCounts = { highlight: 0, diary: 0 };
 let jobActiveTab = null;
@@ -930,6 +930,13 @@ window.deleteHighlight = async function(id) {
   btn.querySelector('span').className = `absolute left-0 top-0.5 w-5 h-5 bg-white rounded-full transition-transform ${enabled ? 'translate-x-[26px]' : 'translate-x-0.5'}`;
 };
 
+window.toggleRecordingEnabled = function() {
+  const btn = document.getElementById('s-recording-toggle');
+  const enabled = !btn.classList.contains('bg-accent-600');
+  btn.className = `btn relative w-12 h-6 rounded-full transition-colors ${enabled ? 'bg-accent-600' : 'bg-timecut-600'}`;
+  btn.querySelector('span').className = `absolute left-0 top-0.5 w-5 h-5 bg-white rounded-full transition-transform ${enabled ? 'translate-x-[26px]' : 'translate-x-0.5'}`;
+};
+
 window.toggleDiary = function() {
   const btn = document.getElementById('s-diary-toggle');
   const enabled = !btn.classList.contains('bg-accent-600');
@@ -1056,6 +1063,7 @@ window.saveSettings = async function() {
      recording_interval_minutes: parseInt(document.getElementById('s-interval')?.value) || 0,
      recording_start_time: document.getElementById('s-start-time')?.value || '00:00',
      recording_end_time: document.getElementById('s-end-time')?.value || '23:59',
+     recording_enabled: document.getElementById('s-recording-toggle')?.classList.contains('bg-accent-600') || false,
      highlight_enabled: document.getElementById('s-highlight-toggle')?.classList.contains('bg-accent-600'),
      highlight_duration_minutes: parseInt(document.getElementById('s-hl-duration')?.value),
      highlight_max_segment_seconds: parseInt(document.getElementById('s-hl-seg')?.value) || 20,
@@ -1075,7 +1083,7 @@ window.saveSettings = async function() {
      await API.put('/api/settings', data);
      toast('设置已保存', 'success');
      // 如果是 RTSP 地址变了，触发录制重启
-     if (data.camera_rtsp_url) {
+     if (data.camera_rtsp_url && data.recording_enabled) {
        await API.post('/api/settings/restart-recording');
        toast('录制已重启', 'info');
      }
