@@ -68,6 +68,9 @@ class SettingsUpdate(BaseModel):
     # ── YOLO 人物过滤 ──
     yolo_enabled: bool | None = None
     yolo_confidence: float | None = None
+    # ── 分析提速 ──
+    coarse_scan_enabled: bool | None = None
+    analysis_cache_enabled: bool | None = None
 
 
 class AITestRequest(BaseModel):
@@ -103,6 +106,8 @@ def get_settings():
         "diary_max_segments": settings.diary_max_segments,
         "yolo_enabled": settings.yolo_enabled,
         "yolo_confidence": settings.yolo_confidence,
+        "coarse_scan_enabled": settings.coarse_scan_enabled,
+        "analysis_cache_enabled": settings.analysis_cache_enabled,
         # 只读状态（通知/硬解走 .env 配置，界面只展示不回传密钥）
         "notify_serverchan_configured": bool(settings.serverchan_sendkey),
         "notify_webhook_configured": bool(settings.notify_webhook_url),
@@ -390,6 +395,12 @@ def update_settings(data: SettingsUpdate):
     if data.yolo_confidence is not None:
         settings.yolo_confidence = max(0.05, min(0.95, data.yolo_confidence))
         changes["yolo_confidence"] = settings.yolo_confidence
+    if data.coarse_scan_enabled is not None:
+        settings.coarse_scan_enabled = data.coarse_scan_enabled
+        changes["coarse_scan_enabled"] = data.coarse_scan_enabled
+    if data.analysis_cache_enabled is not None:
+        settings.analysis_cache_enabled = data.analysis_cache_enabled
+        changes["analysis_cache_enabled"] = data.analysis_cache_enabled
     _persist_settings(changes)
     return {"status": "ok"}
 
