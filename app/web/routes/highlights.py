@@ -215,18 +215,54 @@ def delete_highlight(highlight_id: int):
 
 
 @router.post("/trigger")
-async def trigger_highlight():
-    """手动触发精华检测：分析最近一个有录像的日期（后台执行，立即返回）"""
+async def trigger_highlight(date: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    """手动触发精华检测：可指定日期补生成，不传则分析最近一个有录像的日期"""
     if not _trigger_highlight_callback:
         return {"status": "error", "message": "精华检测未注册"}
     if job.running:
         return {"status": "error", "message": "已有任务正在生成中，请稍后再试"}
-    date = _find_latest_recording_date()
-    if not date:
-        return {"status": "error", "message": "没有可用的录像，无法生成精华视频"}
+    if date:
+        day_dir = Path(settings.data_dir) / "recordings" / date
+        if not day_dir.exists() or not list(day_dir.glob("*.mp4")):
+            return {"status": "error", "message": f"{date} 没有录像文件，无法生成"}
+    else:
+        date = _find_latest_recording_date()
+        if not date:
+            return {"status": "error", "message": "没有可用的录像，无法生成精华视频"}
     import asyncio
-    asyncio.create_task(_trigger_highlight_callback(date))
+    asyncio.create_task(_trigger_highlight_callback([date]))
     return {"status": "ok", "message": f"已开始生成 {date} 的精华视频，可查看实时进度"}
+
+
+@router.get("/missing")
+def missing_highlights(days: int = Query(30, ge=1, le=365)):
+    """有录像但缺精华视频的日期列表"""
+    from highlighter.scheduler import HighlightScheduler
+    # 复用调度器的判定逻辑（无状态方法，临时实例即可）
+    dates = HighlightScheduler.__new__(HighlightScheduler).missing_highlight_dates(days)
+    return {"missing": dates, "count": len(dates)}
+
+
+@router.post("/backfill")
+async def backfill_highlights(payload: dict):
+    """批量补生成缺失日期的精华视频（串行排队）。body: {"dates": ["2026-12-15", ...]}"""
+    if not _trigger_highlight_callback:
+        return {"status": "error", "message": "精华检测未注册"}
+    if job.running:
+        return {"status": "error", "message": "已有任务正在生成中，请稍后再试"}
+    dates = payload.get("dates") or []
+    valid = []
+    for d in dates:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(d)):
+            continue
+        day_dir = Path(settings.data_dir) / "recordings" / d
+        if day_dir.exists() and list(day_dir.glob("*.mp4")):
+            valid.append(d)
+    if not valid:
+        return {"status": "error", "message": "所选日期都没有录像文件"}
+    import asyncio
+    asyncio.create_task(_trigger_highlight_callback(sorted(valid)))
+    return {"status": "ok", "message": f"已排队补生成 {len(valid)} 天：{'、'.join(sorted(valid))}"}
 
 
 def _find_latest_recording_date() -> str | None:
