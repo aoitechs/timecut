@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from config import settings
+from .job import job, JobCancelled
 
 logger = logging.getLogger("timecut.detector")
 
@@ -98,8 +99,12 @@ class MotionDetector:
     def _detect_scenes(self, video_path: Path) -> list[float]:
         # 可选 VAAPI 硬件解码：TIMECUT_FFMPEG_HWACCEL=vaapi 时启用，
         # 需容器直通 /dev/dri。失败自动回退 CPU 命令重试一次。
+        # 降采样提速：fps=2 抽帧 + 缩到 640 宽再做 scene 检测。
+        # 全帧全分辨率时 hwdownload+scene 是瓶颈（单片段约 90s）；
+        # 抽帧后 pts_time 仍是原始时间戳，阈值语义不变（比较相邻采样帧）。
         hwaccel = os.environ.get("TIMECUT_FFMPEG_HWACCEL", "").lower()
         scene_filter = f"select='gt(scene,{self._scene_threshold})',showinfo"
+        cpu_filter = f"fps=2,scale=640:-2,{scene_filter}"
         if hwaccel == "vaapi":
             cmd = [
                 "ffmpeg",
@@ -107,29 +112,31 @@ class MotionDetector:
                 "-hwaccel_device", os.environ.get("TIMECUT_VAAPI_DEVICE", "/dev/dri/renderD128"),
                 "-hwaccel_output_format", "vaapi",
                 "-i", str(video_path),
-                "-filter:v", f"hwdownload,format=nv12,{scene_filter}",
+                "-filter:v", f"fps=2,scale_vaapi=w=640:h=-2,hwdownload,format=nv12,{scene_filter}",
                 "-f", "null", "-",
             ]
         else:
             cmd = [
                 "ffmpeg",
                 "-i", str(video_path),
-                "-filter:v", scene_filter,
+                "-filter:v", cpu_filter,
                 "-f", "null", "-",
             ]
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-            stderr = result.stderr
-            if hwaccel == "vaapi" and result.returncode != 0:
+            returncode, stderr = self._run_ffmpeg(cmd)
+            if hwaccel == "vaapi" and returncode != 0:
+                job.check_cancelled()
                 logger.warning("VAAPI 解码失败，回退 CPU: %s", stderr[-500:])
                 cpu_cmd = [
                     "ffmpeg", "-i", str(video_path),
-                    "-filter:v", scene_filter, "-f", "null", "-",
+                    "-filter:v", cpu_filter, "-f", "null", "-",
                 ]
-                result = subprocess.run(cpu_cmd, capture_output=True, text=True, timeout=600)
-                stderr = result.stderr
+                returncode, stderr = self._run_ffmpeg(cpu_cmd)
+        except JobCancelled:
+            raise
         except (subprocess.TimeoutExpired, FileNotFoundError):
             return []
+        job.check_cancelled()
         timestamps = []
         for line in stderr.splitlines():
             if "pts_time:" in line:
@@ -150,6 +157,24 @@ class MotionDetector:
                     deduped.append(ts)
             return deduped
         return timestamps
+
+    @staticmethod
+    def _run_ffmpeg(cmd: list) -> tuple[int, str]:
+        """运行 ffmpeg 并注册到 job，取消时由 job.request_cancel 终止进程。"""
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, text=True)
+        job.register_proc(proc)
+        try:
+            _, stderr = proc.communicate(timeout=600)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise
+        finally:
+            job.unregister_proc(proc)
+        if job.is_cancelled():
+            raise JobCancelled()
+        return proc.returncode, stderr or ""
 
     def _cluster_timestamps(self, timestamps: list[float], gap_sec: float = 30) -> list[MotionSegment]:
         if not timestamps:
