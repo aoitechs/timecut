@@ -174,9 +174,11 @@ from web.routes.recordings import register_control_callback
 register_restart_callback(trigger_restart_recording)
 
 
-async def trigger_manual_highlight(date: str):
-    """手动生成指定日期的精华视频"""
-    await scheduler.run_daily_highlight(date)
+async def trigger_manual_highlight(dates):
+    """手动生成精华视频：dates 为日期字符串或日期列表（列表时串行补生成）"""
+    if isinstance(dates, str):
+        dates = [dates]
+    await scheduler.run_backfill(dates)
 
 
 register_highlight_callback(trigger_manual_highlight)
