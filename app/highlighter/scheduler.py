@@ -14,6 +14,7 @@ from .detector import MotionDetector
 from .ai_selector import AISelector
 from .clipper import HighlightClipper
 from .job import job
+from notify import send_notify
 
 logger = logging.getLogger("timecut.scheduler")
 
@@ -44,6 +45,14 @@ class HighlightScheduler:
                 id="daily_diary", replace_existing=True,
             )
             logger.info(f"日记生成定时任务已启动: 每天 {settings.highlight_schedule_time}")
+        if settings.highlight_enabled:
+            check_hour = (int(hour) + 2) % 24
+            self._scheduler.add_job(
+                self.check_missing_highlights,
+                "cron", hour=check_hour, minute=int(minute),
+                id="missing_highlight_check", replace_existing=True,
+            )
+            logger.info(f"精华缺失自检任务已启动: 每天 {check_hour:02d}:{minute}")
         self._scheduler.start()
         if not settings.highlight_enabled and not settings.diary_enabled:
             logger.info("精华检测与日记功能均未启用")
@@ -74,10 +83,12 @@ class HighlightScheduler:
         day_dir = settings.recordings_dir / date_str
         if not day_dir.exists():
             logger.info(f"前一天无录像文件 ({date_str})")
+            send_notify(f"⚠️ TimeCut {date_str} 无录像", "该日期没有录像文件，未生成精华视频，请检查摄像头/录制状态。")
             return
         video_files = sorted(day_dir.glob("*.mp4"))
         if not video_files:
             logger.info(f"前一天无录像片段 ({date_str})")
+            send_notify(f"⚠️ TimeCut {date_str} 无录像片段", "录像目录为空，未生成精华视频，请检查录制状态。")
             return
         await asyncio.to_thread(self._run_highlight, date_str, video_files)
 
@@ -96,6 +107,7 @@ class HighlightScheduler:
                     all_segments.append((seg, vf))
             if not all_segments:
                 job.finish(False, "未检测到运动，跳过精华生成")
+                send_notify(f"ℹ️ TimeCut {date_str} 未生成精华", "未检测到运动片段，跳过精华生成。")
                 logger.info("未检测到运动，跳过精华生成")
                 return
             logger.info(f"共检测到 {len(all_segments)} 个运动片段")
@@ -139,11 +151,14 @@ class HighlightScheduler:
                 finally:
                     session.close()
                 job.finish(True, f"生成成功: {output.name}（{output.stat().st_size / 1024 / 1024:.1f} MB）")
+                send_notify(f"✅ TimeCut {date_str} 精华视频已生成", f"文件 {output.name}，{output.stat().st_size / 1024 / 1024:.1f} MB，拼接 {len(all_segments)} 个片段。")
             else:
                 job.finish(False, "精华视频生成失败，请查看日志")
+                send_notify(f"❌ TimeCut {date_str} 精华生成失败", "拼接失败，请查看容器日志。")
         except Exception as e:
             logger.exception("精华生成异常")
             job.finish(False, f"生成异常: {e}")
+            send_notify(f"❌ TimeCut {date_str} 精华生成异常", str(e))
         logger.info("===== 每日精华检测完成 =====")
 
     def _person_filter(self, segments: list) -> list:
@@ -171,6 +186,47 @@ class HighlightScheduler:
             job.log_line("当天未检测到人物，回退为纯运动模式生成")
             return segments
         return kept
+
+    def missing_highlight_dates(self, days: int = 30) -> list[str]:
+        """有录像但没有精华视频的日期（最近 days 天，升序）。"""
+        session = get_session()
+        try:
+            done = {row[0] for row in session.query(Highlight.date).all()}
+        finally:
+            session.close()
+        rec = settings.recordings_dir
+        if not rec.exists():
+            return []
+        today = datetime.now(getattr(self, "_tz", ZoneInfo(settings.tz))).date()
+        missing = []
+        for d in sorted(x.name for x in rec.iterdir() if x.is_dir()):
+            try:
+                day = datetime.strptime(d, "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if (today - day).days > days or day >= today:
+                continue
+            if d not in done and list((rec / d).glob("*.mp4")):
+                missing.append(d)
+        return missing
+
+    async def check_missing_highlights(self):
+        """每日自检：有缺失精华就报警，避免多天没出视频无人知晓。"""
+        missing = await asyncio.to_thread(self.missing_highlight_dates)
+        if missing:
+            logger.warning(f"缺失精华视频日期: {missing}")
+            send_notify(
+                f"⚠️ TimeCut 有 {len(missing)} 天缺精华视频",
+                "缺失日期：" + "、".join(missing) + "\n可在 Web 面板精华页一键补生成。",
+            )
+        else:
+            logger.info("精华缺失自检通过")
+
+    async def run_backfill(self, dates: list[str]):
+        """按日期顺序逐个补生成（串行，避免 CPU 打满）。"""
+        for d in sorted(dates):
+            logger.info(f"补生成精华: {d}")
+            await self.run_daily_highlight(d)
 
     def stop(self):
         self._scheduler.shutdown(wait=False)
