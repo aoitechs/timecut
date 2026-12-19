@@ -32,6 +32,16 @@ def get_highlight_job():
     return job.to_dict()
 
 
+@router.post("/cancel")
+def cancel_highlight_job():
+    """手动停止当前精华生成（并清空补生成队列）。"""
+    was_running = job.running
+    job.request_cancel()
+    if was_running:
+        return {"status": "ok", "message": "已请求停止，正在取消当前任务并清空队列"}
+    return {"status": "ok", "message": "当前没有正在运行的生成任务"}
+
+
 @router.get("")
 def list_highlights(page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200), sort: str = Query("asc", pattern="^(asc|desc)$")):
     session = get_session()
