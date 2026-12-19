@@ -30,7 +30,9 @@ class Settings(BaseSettings):
     # ── go2rtc 自愈：RTSP 持续 404 时自动重启该容器（需挂载 docker.sock，留空禁用）──
     go2rtc_container_name: str = "timecut-go2rtc"
     docker_socket_path: str = "/var/run/docker.sock"
-    recording_enabled: bool = True
+    # 瘦身版默认关：录像由外部（摄像机转存+面板整理）放入 recordings，
+    # timecut 只负责生成精华；需要 RTSP 录制时在设置里打开。
+    recording_enabled: bool = False
     # ── 大模型识别精华片段 ──
     ai_enabled: bool = False
     ai_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
