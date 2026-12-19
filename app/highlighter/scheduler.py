@@ -13,7 +13,7 @@ from diary.generator import run_diary_for_date
 from .detector import MotionDetector
 from .ai_selector import AISelector
 from .clipper import HighlightClipper
-from .job import job
+from .job import job, JobCancelled
 from notify import send_notify
 
 logger = logging.getLogger("timecut.scheduler")
@@ -70,8 +70,10 @@ class HighlightScheduler:
             return
         await asyncio.to_thread(run_diary_for_date, date_str)
 
-    async def run_daily_highlight(self, target_date: str | None = None):
+    async def run_daily_highlight(self, target_date: str | None = None, _queue: bool = False):
         """精华检测入口（重活放后台线程执行，避免阻塞 Web 服务）"""
+        if not _queue:
+            job.clear_cancel()
         logger.info("===== 开始每日精华检测 =====")
         if self._recorder:
             self._recorder.scan_new_recordings()
@@ -100,6 +102,7 @@ class HighlightScheduler:
         try:
             all_segments = []  # list of (MotionSegment, source_file_path)
             for i, vf in enumerate(video_files, 1):
+                job.check_cancelled()
                 job.set_stage("分析录像", done=i - 1, total=len(video_files), current=vf.name)
                 job.log_line(f"[{i}/{len(video_files)}] 运动检测: {vf.name}")
                 segments = self._detector.analyze(vf)
@@ -112,6 +115,7 @@ class HighlightScheduler:
                 return
             logger.info(f"共检测到 {len(all_segments)} 个运动片段")
             job.log_line(f"共检测到 {len(all_segments)} 个运动片段")
+            job.check_cancelled()
             # YOLO 人物过滤：只保留检测到人的片段，并记录人物时间点供取窗
             if settings.yolo_enabled:
                 all_segments = self._person_filter(all_segments)
@@ -126,6 +130,7 @@ class HighlightScheduler:
                 if not ai_success:
                     logger.warning("大模型调用全部失败，自动降级为系统自动（运动检测）")
                     job.log_line("大模型调用全部失败，自动降级为系统自动（运动检测）")
+            job.check_cancelled()
             job.set_stage("拼接片段", current="正在拼接片段，视频越长耗时越久...")
             output = self._clipper.create_highlight(
                 video_files=video_files, segments=all_segments,
@@ -155,6 +160,10 @@ class HighlightScheduler:
             else:
                 job.finish(False, "精华视频生成失败，请查看日志")
                 send_notify(f"❌ TimeCut {date_str} 精华生成失败", "拼接失败，请查看容器日志。")
+        except JobCancelled:
+            job.finish(False, "已取消生成")
+            send_notify(f"⏹️ TimeCut {date_str} 精华生成已取消", "用户手动停止，补生成队列已清空。")
+            logger.info("精华生成被用户取消")
         except Exception as e:
             logger.exception("精华生成异常")
             job.finish(False, f"生成异常: {e}")
@@ -174,6 +183,7 @@ class HighlightScheduler:
         job.log_line("YOLO 人物检测...")
         kept, dropped = [], 0
         for seg, src in segments:
+            job.check_cancelled()
             frames = max(3, min(int(seg.duration / 3), 20))
             seg.person_ts = detector.person_timestamps(src, seg.start, seg.end, frames)
             if seg.person_ts:
@@ -224,9 +234,13 @@ class HighlightScheduler:
 
     async def run_backfill(self, dates: list[str]):
         """按日期顺序逐个补生成（串行，避免 CPU 打满）。"""
+        job.clear_cancel()
         for d in sorted(dates):
+            if job.is_cancelled():
+                logger.info("补生成队列已取消，剩余日期跳过")
+                break
             logger.info(f"补生成精华: {d}")
-            await self.run_daily_highlight(d)
+            await self.run_daily_highlight(d, _queue=True)
 
     def stop(self):
         self._scheduler.shutdown(wait=False)
