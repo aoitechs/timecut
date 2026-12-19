@@ -137,7 +137,7 @@ window.triggerHighlightDate = async function(date) {
   try {
     const res = await fetch(`/api/highlights/trigger?date=${date}`, { method: 'POST' });
     const data = await res.json();
-    if (data.status === 'ok') { toast(data.message || '已开始生成', 'success'); openJobPanel('highlight'); }
+    if (data.status === 'ok') { toast(data.message || '已开始生成', 'success'); openJobPanel('highlight'); ensureJobPolling(); }
     else toast(data.message || '触发失败', 'error');
   } catch (e) { toast(`触发失败: ${e.message}`, 'error'); }
 };
@@ -184,9 +184,10 @@ async function renderDashboard(el) {
     el.innerHTML = `
     <div class="stats-grid">
       <div class="glass p-4"><div class="stat-label">今日精华</div>
-        <div class="stat-num">${todayState}</div>
-        <div class="stat-sub">${job.running ? `${escapeHtml(job.stage || '')} ${job.done || 0}/${job.total || 0}` : `每天 ${settings.highlight_schedule_time} 自动生成`}</div>
-        ${job.running ? `<div class="bar mt-2"><i style="width:${job.percent || 0}%"></i></div>` : ''}</div>
+        <div class="stat-num" id="dash-today-state">${todayState}</div>
+        <div class="stat-sub" id="dash-today-sub">${job.running ? `${escapeHtml(job.stage || '')} ${job.done || 0}/${job.total || 0}` : `每天 ${settings.highlight_schedule_time} 自动生成`}</div>
+        <div class="bar mt-2" id="dash-today-bar" style="${job.running ? '' : 'display:none'}"><i style="width:${job.percent || 0}%"></i></div>
+        <span id="dash-stop-slot">${job.running ? stopBtnHtml() : ''}</span></div>
       <div class="glass p-4"><div class="stat-label">缺失天数</div>
         <div class="stat-num ${missing.count ? 'warn' : 'ok'}">${missing.count} <small>天</small></div>
         <div class="stat-sub">${missing.count ? `${missing.missing[0]} 至 ${missing.missing[missing.missing.length - 1]}` : '全部日期已生成'}</div></div>
@@ -216,8 +217,9 @@ async function renderDashboard(el) {
       </div>
       <div class="glass p-4 dash-side">
         <div class="card-title">任务与状态</div>
-        <div class="kv-row"><span>精华生成</span>${job.running ? `<span class="pill p-run">${job.percent || 0}%</span>` : '<span class="pill p-ok">空闲</span>'}</div>
-        ${job.running ? `<div class="bar my-2"><i style="width:${job.percent || 0}%"></i></div><div class="stat-sub">${escapeHtml(job.stage || '')} ${escapeHtml(job.current || '')}</div>` : ''}
+        <div class="kv-row"><span>精华生成</span><span id="dash-task-pill">${job.running ? `<span class="pill p-run">${job.percent || 0}%</span>` : '<span class="pill p-ok">空闲</span>'}</span></div>
+        <div class="bar my-2" id="dash-task-bar" style="${job.running ? '' : 'display:none'}"><i style="width:${job.percent || 0}%"></i></div>
+        <div class="stat-sub" id="dash-task-sub">${job.running ? `${escapeHtml(job.stage || '')} ${escapeHtml(job.current || '')}` : ''}</div>
         <div class="kv-row"><span>补生成队列</span><span>${missing.count} 天待处理</span></div>
         <div class="kv-row"><span>每日生成</span><span>${settings.highlight_enabled ? settings.highlight_schedule_time : '已关闭'}</span></div>
         <div class="kv-row"><span>精华总数</span><span>${highlights.total} 个</span></div>
@@ -226,6 +228,7 @@ async function renderDashboard(el) {
       </div>
     </div>`;
     renderCalendar('dash-calendar');
+    ensureJobPolling();
     if (job.running && !document.getElementById('job-panel')) openJobPanel('highlight');
   } catch (e) { el.innerHTML = `<div class="text-red-300 text-center py-20">加载失败: ${e.message}</div>`; }
 }
@@ -435,6 +438,8 @@ async function renderHighlights(el) {
         <div class="flex gap-2 mt-3 flex-wrap">
           ${missing.count ? `<button onclick="backfillMissing(${JSON.stringify(missing.missing).replace(/"/g, '&quot;')})" class="btn grad-btn text-xs px-4 py-2">一键补生成 ${missing.count} 天</button>` : ''}
           <button onclick="triggerHighlight()" class="btn text-xs px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white">生成最近一天</button>
+          <span id="hl-stop-slot"></span>
+          <span id="hl-job-progress" class="text-xs run"></span>
         </div>
         <div class="stat-sub mt-3">点日历上的黄色日期生成该日精华，绿色日期直接播放。</div>
       </div>
@@ -450,6 +455,7 @@ async function renderHighlights(el) {
       </div>
     </div>`;
     renderCalendar('hl-calendar');
+    ensureJobPolling();
     try {
       const [j, d] = await Promise.all([
         API.get('/api/highlights/job'),
@@ -495,7 +501,7 @@ window.backfillMissing = async function(dates) {
   try {
     const res = await fetch('/api/highlights/backfill', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({dates}) });
     const data = await res.json();
-    if (data.status === 'ok') { toast(data.message, 'success'); openJobPanel('highlight'); }
+    if (data.status === 'ok') { toast(data.message, 'success'); openJobPanel('highlight'); ensureJobPolling(); }
     else toast(data.message || '触发失败', 'error');
   } catch (e) { toast(`触发失败: ${e.message}`, 'error'); }
 };
@@ -514,6 +520,7 @@ function openJobPanel(kind) {
       <div id="job-panel" class="fixed bottom-4 right-4 z-40 w-[400px] max-w-[92vw] glass shadow-2xl overflow-hidden">
         <div class="flex items-center justify-between px-3 py-2 border-b border-timecut-700">
           <span class="text-xs font-medium text-timecut-200">生成任务</span>
+          <span id="job-panel-stop" class="ml-auto mr-2"></span>
           <button onclick="closeJobPanel()" class="text-timecut-500 hover:text-timecut-300 text-lg leading-none px-1">✕</button>
         </div>
         <div class="flex" id="job-tabs"></div>
@@ -616,6 +623,66 @@ function renderJobContent(kind, j) {
     if (kind === 'highlight' && page === 'highlights') renderHighlights(document.getElementById('page-content'));
     if (kind === 'diary' && page === 'diary') renderDiary(document.getElementById('page-content'));
   }
+}
+
+
+// ══════════ 生成进度实时轮询（概览/精华页数字自动更新）+ 停止按钮 ══════════
+function stopBtnHtml() {
+  return `<button onclick="cancelHighlight()" class="btn mt-2 text-xs px-3 py-1.5 rounded-full bg-red-500/20 text-red-300 hover:bg-red-500/30">■ 停止生成</button>`;
+}
+
+window.cancelHighlight = async function() {
+  if (!confirm('确定停止当前精华生成？补生成队列也会一并清空。')) return;
+  try {
+    const res = await fetch('/api/highlights/cancel', { method: 'POST' });
+    const data = await res.json();
+    toast(data.message || '已请求停止', 'warning');
+    ensureJobPolling();
+  } catch (e) { toast(`停止失败: ${e.message}`, 'error'); }
+};
+
+let jobPollTimer = null;
+let jobWasRunning = false;
+
+function ensureJobPolling() {
+  pollJobProgress();
+  if (!jobPollTimer) jobPollTimer = setInterval(pollJobProgress, 2500);
+}
+
+async function pollJobProgress() {
+  let j;
+  try { j = await API.get('/api/highlights/job'); } catch (e) { return; }
+  const pct = j.percent || 0;
+  // 概览指标卡
+  const state = document.getElementById('dash-today-state');
+  if (state && j.running) state.innerHTML = `<span class="run">生成中 ${pct}%</span>`;
+  const sub = document.getElementById('dash-today-sub');
+  if (sub && j.running) sub.textContent = `${j.stage || ''} ${j.done || 0}/${j.total || 0}${j.date ? ' · ' + j.date : ''}`;
+  const bar = document.getElementById('dash-today-bar');
+  if (bar) { bar.style.display = j.running ? '' : 'none'; const i = bar.querySelector('i'); if (i) i.style.width = pct + '%'; }
+  const pill = document.getElementById('dash-task-pill');
+  if (pill) pill.innerHTML = j.running ? `<span class="pill p-run">${pct}%</span>` : '<span class="pill p-ok">空闲</span>';
+  const tbar = document.getElementById('dash-task-bar');
+  if (tbar) { tbar.style.display = j.running ? '' : 'none'; const i = tbar.querySelector('i'); if (i) i.style.width = pct + '%'; }
+  const tsub = document.getElementById('dash-task-sub');
+  if (tsub) tsub.textContent = j.running ? `${j.stage || ''} ${j.current || ''}` : '';
+  // 停止按钮（概览 / 精华页 / 任务面板）
+  const btn = j.running ? stopBtnHtml() : '';
+  ['dash-stop-slot', 'hl-stop-slot', 'job-panel-stop'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && el.innerHTML !== btn) el.innerHTML = btn;
+  });
+  const prog = document.getElementById('hl-job-progress');
+  if (prog) prog.textContent = j.running ? `生成中 ${j.date || ''} ${j.done || 0}/${j.total || 0} · ${pct}%` : '';
+  if (j.running) { jobWasRunning = true; return; }
+  // 任务刚结束：刷新当前页列表/日历，然后停轮询
+  if (jobWasRunning) {
+    jobWasRunning = false;
+    const page = location.hash.slice(1) || 'dashboard';
+    if (page === 'dashboard') renderDashboard(document.getElementById('page-content'));
+    else if (page === 'highlights') renderHighlights(document.getElementById('page-content'));
+  }
+  if (jobPollTimer) { clearInterval(jobPollTimer); jobPollTimer = null; }
 }
 
 window.deleteHighlight = async function(id) {
