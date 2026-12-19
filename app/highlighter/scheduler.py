@@ -105,7 +105,9 @@ class HighlightScheduler:
             all_segments = []  # list of (MotionSegment, source_file_path)
             # 多文件并行分析：4K 硬解单路吞吐有限，核显/CPU 都有余量，
             # 默认 4 路（TIMECUT_ANALYZE_WORKERS 可调）。结果按文件顺序合并。
-            workers = max(1, int(os.environ.get("TIMECUT_ANALYZE_WORKERS", "4")))
+            workers = max(1, int(os.environ.get(
+                "TIMECUT_ANALYZE_WORKERS",
+                str(getattr(settings, "analyze_workers", 4)))))
             job.set_stage("分析录像", done=0, total=len(video_files), current=f"{workers} 路并行")
             job.log_line(f"{workers} 路并行分析 {len(video_files)} 个录像片段")
             results: dict[int, list] = {}
@@ -193,15 +195,62 @@ class HighlightScheduler:
         供剪辑器选取人物最密集的 20 秒窗口。当天无人物时回退纯运动模式。
         """
         from .person_detector import PersonDetector
+        from . import analysis_cache
+        import threading
         detector = PersonDetector()
         if not detector.available:
             return segments
-        job.log_line("YOLO 人物检测...")
-        kept, dropped = [], 0
-        for seg, src in segments:
+        workers = max(1, int(os.environ.get(
+            "TIMECUT_YOLO_WORKERS",
+            str(getattr(settings, "yolo_workers", 4)))))
+        job.log_line(f"YOLO 人物检测（{workers} 路并行）...")
+        # OpenCV DNN net 不能多线程共享：每线程独立加载模型；
+        # 限制 cv2 内部线程防过订阅（并行路数 × 内部线程打架）
+        try:
+            import cv2
+            cv2.setNumThreads(1 if workers > 1 else 0)
+        except Exception:
+            pass
+        local = threading.local()
+
+        def thread_detector() -> PersonDetector:
+            det = getattr(local, "detector", None)
+            if det is None:
+                det = PersonDetector()
+                local.detector = det
+            return det
+
+        def check_one(item):
+            seg, src = item
             job.check_cancelled()
             frames = max(3, min(int(seg.duration / 3), 20))
-            seg.person_ts = detector.person_timestamps(src, seg.start, seg.end, frames)
+            params = {
+                "start": round(seg.start, 2), "end": round(seg.end, 2),
+                "frames": frames,
+                "conf": float(getattr(settings, "yolo_confidence", 0.4)),
+                "model": str(getattr(settings, "yolo_model_path", "")),
+            }
+            cached = analysis_cache.get("yolo", src, params)
+            if cached is not None:
+                return [float(t) for t in cached.get("person_ts", [])]
+            det = thread_detector()
+            if not det.available:
+                det = detector
+            person_ts = det.person_timestamps(src, seg.start, seg.end, frames)
+            analysis_cache.put("yolo", src, params,
+                               {"person_ts": [round(t, 3) for t in person_ts]})
+            return person_ts
+
+        results: dict[int, list] = {}
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(check_one, item): i
+                       for i, item in enumerate(segments)}
+            for fut in as_completed(futures):
+                job.check_cancelled()
+                results[futures[fut]] = fut.result()
+        kept, dropped = [], 0
+        for i, (seg, src) in enumerate(segments):
+            seg.person_ts = results.get(i, [])
             if seg.person_ts:
                 kept.append((seg, src))
             else:
