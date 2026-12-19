@@ -1,6 +1,7 @@
 """运动检测器 - 使用 FFmpeg 分析录像中的运动密集时段"""
 
 import logging
+import os
 import subprocess
 from pathlib import Path
 
@@ -95,15 +96,38 @@ class MotionDetector:
         return segments
 
     def _detect_scenes(self, video_path: Path) -> list[float]:
-        cmd = [
-            "ffmpeg",
-            "-i", str(video_path),
-            "-filter:v", f"select='gt(scene,{self._scene_threshold})',showinfo",
-            "-f", "null", "-",
-        ]
+        # 可选 VAAPI 硬件解码：TIMECUT_FFMPEG_HWACCEL=vaapi 时启用，
+        # 需容器直通 /dev/dri。失败自动回退 CPU 命令重试一次。
+        hwaccel = os.environ.get("TIMECUT_FFMPEG_HWACCEL", "").lower()
+        scene_filter = f"select='gt(scene,{self._scene_threshold})',showinfo"
+        if hwaccel == "vaapi":
+            cmd = [
+                "ffmpeg",
+                "-hwaccel", "vaapi",
+                "-hwaccel_device", os.environ.get("TIMECUT_VAAPI_DEVICE", "/dev/dri/renderD128"),
+                "-hwaccel_output_format", "vaapi",
+                "-i", str(video_path),
+                "-filter:v", f"hwdownload,format=nv12,{scene_filter}",
+                "-f", "null", "-",
+            ]
+        else:
+            cmd = [
+                "ffmpeg",
+                "-i", str(video_path),
+                "-filter:v", scene_filter,
+                "-f", "null", "-",
+            ]
         try:
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
             stderr = result.stderr
+            if hwaccel == "vaapi" and result.returncode != 0:
+                logger.warning("VAAPI 解码失败，回退 CPU: %s", stderr[-500:])
+                cpu_cmd = [
+                    "ffmpeg", "-i", str(video_path),
+                    "-filter:v", scene_filter, "-f", "null", "-",
+                ]
+                result = subprocess.run(cpu_cmd, capture_output=True, text=True, timeout=600)
+                stderr = result.stderr
         except (subprocess.TimeoutExpired, FileNotFoundError):
             return []
         timestamps = []
