@@ -42,7 +42,62 @@ function toast(msg, type = 'info') {
    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.3s'; setTimeout(() => el.remove(), 300); }, 3000);
  }
  
- // ── 导航 ──
+ // ── 自定义确认框（玻璃拟态，替代原生 confirm）──
+function showConfirm({ title = '确认操作', message = '', confirmText = '确定', cancelText = '取消', danger = false } = {}) {
+  return new Promise(resolve => {
+    document.getElementById('confirm-modal')?.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'confirm-modal';
+    wrap.className = 'confirm-overlay';
+    wrap.innerHTML = `
+      <div class="confirm-card glass" role="alertdialog" aria-modal="true" aria-label="${escapeHtml(title)}">
+        <div class="confirm-title">${escapeHtml(title)}</div>
+        <div class="confirm-msg">${message}</div>
+        <div class="confirm-actions">
+          <button class="confirm-cancel" type="button">${escapeHtml(cancelText)}</button>
+          <button class="confirm-ok ${danger ? 'confirm-danger' : 'grad-btn'}" type="button">${escapeHtml(confirmText)}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(wrap);
+    requestAnimationFrame(() => wrap.classList.add('show'));
+    const okBtn = wrap.querySelector('.confirm-ok');
+    const cancelBtn = wrap.querySelector('.confirm-cancel');
+    okBtn.focus();
+    function close(result) {
+      document.removeEventListener('keydown', onKey, true);
+      wrap.classList.remove('show');
+      setTimeout(() => wrap.remove(), 180);
+      resolve(result);
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); close(false); }
+      else if (e.key === 'Enter') { e.preventDefault(); close(true); }
+    }
+    document.addEventListener('keydown', onKey, true);
+    okBtn.addEventListener('click', () => close(true));
+    cancelBtn.addEventListener('click', () => close(false));
+    wrap.addEventListener('mousedown', e => { if (e.target === wrap) close(false); });
+  });
+}
+
+// 生成确认文案：带日期、片段数估算时长、可随时停止提示
+async function confirmGenerate(date) {
+  let estimate = '可能需要几分钟';
+  if (date) {
+    try {
+      const recs = await API.get(`/api/recordings?date=${date}&page_size=1`);
+      if (recs.total) estimate = `共 ${recs.total} 个录像片段，预计约 ${Math.max(1, Math.round(recs.total * 32 / 60))} 分钟`;
+    } catch (e) { /* 估算失败用默认文案 */ }
+  }
+  const when = date ? `<b>${escapeHtml(date)}</b> 的精华视频` : '最近一天有录像的精华视频';
+  return showConfirm({
+    title: '生成精华视频',
+    message: `生成 ${when}？<br><span class="confirm-sub">${estimate}，生成过程中可随时停止。</span>`,
+    confirmText: '开始生成',
+  });
+}
+
+// ── 导航 ──
  const PAGES = ['dashboard', 'live', 'recordings', 'highlights', 'settings']; // 日记默认关，导航隐藏（设置里开启后仍可通过 #diary 访问需改此处）
 const PAGE_TITLES = { dashboard: '概览', live: '直播', recordings: '录像', highlights: '精华', diary: '日记', settings: '设置' };
  
@@ -133,7 +188,7 @@ window.calShift = function(delta, containerId) {
 };
 
 window.triggerHighlightDate = async function(date) {
-  if (!confirm(`生成 ${date} 的精华视频？可能需要几分钟。`)) return;
+  if (!await confirmGenerate(date)) return;
   try {
     const res = await fetch(`/api/highlights/trigger?date=${date}`, { method: 'POST' });
     const data = await res.json();
@@ -521,7 +576,7 @@ window.playHighlight = function(id, dateStr) {
  
  window.triggerHighlight = async function() {
   const d = null;
-  if (!confirm(d ? `生成 ${d} 的精华视频？可能需要几分钟。` : '手动生成精华视频：将分析最近一天有录像的文件，可能需要几分钟，确定继续？')) return;
+  if (!await confirmGenerate(d)) return;
   try {
     const res = await fetch('/api/highlights/trigger' + (d ? `?date=${d}` : ''), { method: 'POST' });
     const data = await res.json();
@@ -537,7 +592,7 @@ window.playHighlight = function(id, dateStr) {
 };
 
 window.backfillMissing = async function(dates) {
-  if (!confirm(`将按顺序补生成 ${dates.length} 天的精华视频，可能需要较长时间，确定继续？`)) return;
+  if (!await showConfirm({ title: '补生成精华视频', message: `将按顺序补生成 <b>${dates.length} 天</b>的精华视频（${escapeHtml(dates[0])} 至 ${escapeHtml(dates[dates.length - 1])}）。<br><span class="confirm-sub">每天约 1 小时，总计约 ${dates.length} 小时，生成过程中可随时停止。</span>`, confirmText: '开始补生成' })) return;
   try {
     const res = await fetch('/api/highlights/backfill', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({dates}) });
     const data = await res.json();
@@ -672,7 +727,7 @@ function stopBtnHtml() {
 }
 
 window.cancelHighlight = async function() {
-  if (!confirm('确定停止当前精华生成？补生成队列也会一并清空。')) return;
+  if (!await showConfirm({ title: '停止生成', message: '确定停止当前精华生成？<br><span class="confirm-sub">补生成队列也会一并清空，已生成的精华不受影响。</span>', confirmText: '停止生成', danger: true })) return;
   try {
     const res = await fetch('/api/highlights/cancel', { method: 'POST' });
     const data = await res.json();
@@ -726,7 +781,7 @@ async function pollJobProgress() {
 }
 
 window.deleteHighlight = async function(id) {
-   if (!confirm('确定删除这个精华视频？')) return;
+   if (!await showConfirm({ title: '删除精华视频', message: '确定删除这个精华视频？<br><span class="confirm-sub">删除后无法恢复，原始录像不受影响。</span>', confirmText: '删除', danger: true })) return;
    try {
      await API.del(`/api/highlights/${id}`);
      toast('已删除', 'success');
@@ -1029,7 +1084,7 @@ window.testAiConnection = async function() {
 };
 
 window.deleteGo2RtcStream = async function(name) {
-  if (!confirm(`确定删除视频流「${name}」？`)) return;
+  if (!await showConfirm({ title: '删除视频流', message: `确定删除视频流「<b>${escapeHtml(name)}</b>」？`, confirmText: '删除', danger: true })) return;
   try {
     const res = await API.del(`/api/settings/go2rtc/streams/${encodeURIComponent(name)}`);
     if (res.status === 'error') { toast(res.message || '删除失败', 'error'); return; }
