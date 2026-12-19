@@ -81,17 +81,19 @@ input[type="date"]{color-scheme:dark}
 .cal-d.dim{opacity:.28}
 .cal-legend{display:flex;gap:14px;font-size:12px;color:#c3c6ea;margin-top:10px;flex-wrap:wrap}
 .cal-legend b{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}
-/* 精华小列表 */
-.hl-item{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:12px;background:rgba(255,255,255,.05)}
+/* 精华小列表：紧凑靠左，宽屏双列，避免信息与按钮两端分布中间大片空白 */
+.hl-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:6px}
+@media(max-width:560px){.hl-list{grid-template-columns:minmax(0,1fr)}}
+.hl-item{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:12px;background:rgba(255,255,255,.05);flex-wrap:wrap}
 .hl-item:hover{background:rgba(255,255,255,.09)}
 .hl-thumb{width:58px;height:34px;border-radius:8px;flex:none;object-fit:cover;background:linear-gradient(135deg,#3a4a7a,#6d5cff);cursor:pointer}
-.hl-meta{flex:1;min-width:0}
+.hl-meta{flex:0 1 280px;min-width:170px}
 .hl-meta b{font-size:14.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hl-meta small{font-size:12.5px;color:#c3c6ea}
 .hl-thumb-missing{width:34px;height:34px;border-radius:9px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(255,209,102,.14);border:1px solid rgba(255,209,102,.35);color:#ffd166}
-.hl-missing-summary{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;background:rgba(255,209,102,.10);border:1px solid rgba(255,209,102,.30);cursor:pointer}
+.hl-missing-summary{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;background:rgba(255,209,102,.10);border:1px solid rgba(255,209,102,.30);cursor:pointer;grid-column:1/-1}
 .hl-missing-summary:hover{background:rgba(255,209,102,.16)}
-.hl-load-more{width:100%;padding:9px;border-radius:12px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);color:#eef0ff;font-size:13px;font-weight:600;cursor:pointer}
+.hl-load-more{width:100%;padding:9px;border-radius:12px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);color:#eef0ff;font-size:13px;font-weight:600;cursor:pointer;grid-column:1/-1}
 .hl-load-more:hover{background:rgba(255,255,255,.13)}
 .kv-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.12);font-size:14px}
 .kv-row:last-child{border-bottom:none}
