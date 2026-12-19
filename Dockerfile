@@ -9,6 +9,8 @@
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     curl \
+    mesa-va-drivers \
+    vainfo \
     && rm -rf /var/lib/apt/lists/*
 
 # 下载 YOLO11n 人物检测模型（官方导出 ONNX，随镜像分发，NAS 离线可用）
