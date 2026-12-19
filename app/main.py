@@ -55,13 +55,12 @@ async def lifespan(app: FastAPI):
 
     _init_default_camera()
 
-    if settings.camera_rtsp_url:
-        # 启动录制规则调度（时间段 + 间隔）
+    scan_task = None
+    if settings.recording_enabled and settings.camera_rtsp_url:
+        # RTSP 录制模式（默认关）：启动录制规则调度 + 每30秒扫描新录像
         recorder.start_scheduler()
-        if settings.recording_enabled:
-            await recorder.start()
+        await recorder.start()
         recorder.scan_new_recordings()
-        # 定时扫描新录像文件（每30秒）
         async def periodic_scan():
             while True:
                 await asyncio.sleep(30)
@@ -71,8 +70,9 @@ async def lifespan(app: FastAPI):
                     logger.error(f"扫描录像文件失败: {e}")
         scan_task = asyncio.create_task(periodic_scan())
     else:
-        logger.warning("未配置摄像头 RTSP 地址，请在 Web UI 中设置")
-        scan_task = None
+        # 瘦身模式：不录制、不周期扫描，平时零占用。
+        # 录像由外部放入 recordings，生成精华前由调度器按需扫描一次。
+        logger.info("瘦身模式：RTSP 录制已关闭（设置中可开启），不做周期扫描")
 
     # 录像保留天数清理：启动时执行一次 + 每 4 小时执行一次
     # （clean() 内部有 DB 与文件删除操作，放线程池执行避免阻塞事件循环）
