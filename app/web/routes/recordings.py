@@ -170,7 +170,15 @@ def get_recording_stats():
                 total_bytes += f.stat().st_size
             except OSError:
                 pass
+    try:
+        import shutil as _sh
+        du = _sh.disk_usage(settings.data_dir)
+        disk = {"disk_total_gb": round(du.total/1024**3,1), "disk_used_gb": round(du.used/1024**3,1),
+                "disk_free_gb": round(du.free/1024**3,1), "disk_percent": round(du.used/du.total*100) if du.total else 0}
+    except OSError:
+        disk = {}
     data = {
+        **disk,
         "total_recordings": total_count,
         "total_size_gb": round(total_bytes / 1024 / 1024 / 1024, 2),
         "retention_days": settings.recording_retention_days,
