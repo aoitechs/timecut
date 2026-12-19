@@ -81,7 +81,7 @@ def highlight_thumbnail(highlight_id: int):
         if not _generate_thumbnail(video_path, thumb_path):
             if not thumb_path.exists():
                 return Response(status_code=204)
-    return FileResponse(str(thumb_path), media_type="image/jpeg")
+    return FileResponse(str(thumb_path), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
 
 
 def _generate_thumbnail(video_path: Path, thumb_path: Path) -> bool:
