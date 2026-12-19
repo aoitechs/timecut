@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     yolo_enabled: bool = True
     yolo_model_path: str = "/app/models/yolo11n.onnx"
     yolo_confidence: float = 0.4
+    # ── 通知（精华生成结果推送，见 docs/通知配置.md）──
+    serverchan_sendkey: str = ""
+    notify_webhook_url: str = ""
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
