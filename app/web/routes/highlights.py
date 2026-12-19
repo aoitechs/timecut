@@ -305,7 +305,7 @@ def _find_latest_recording_date() -> str | None:
     rec_dir = Path(settings.data_dir) / "recordings"
     if not rec_dir.exists():
         return None
-    for d in sorted((x.name for x in rec_dir.iterdir() if x.is_dir()), reverse=True):
+    for d in sorted((x.name for x in rec_dir.iterdir() if x.is_dir() and re.fullmatch(r"\d{4}-\d{2}-\d{2}", x.name)), reverse=True):
         if list((rec_dir / d).glob("*.mp4")):
             return d
     return None
