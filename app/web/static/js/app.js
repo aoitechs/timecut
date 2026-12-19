@@ -349,8 +349,12 @@ async function renderHighlights(el) {
        <div class="mb-4 flex items-center gap-3">
          <h3 class="text-sm font-semibold text-timecut-300">精华视频</h3>
          <span class="text-xs text-timecut-500">共 ${data.total} 个</span>
-         <button onclick="triggerHighlight()" class="btn ml-auto text-xs bg-accent-600 hover:bg-accent-500 text-white px-4 py-2 rounded-lg">手动生成精华视频</button>
+         <span class="ml-auto flex items-center gap-2">
+           <input type="date" id="highlight-date" class="text-xs bg-timecut-800 border border-timecut-700 rounded-lg px-2 py-2 text-timecut-200" title="指定日期补生成（留空=最近一天）">
+           <button onclick="triggerHighlight()" class="btn text-xs bg-accent-600 hover:bg-accent-500 text-white px-4 py-2 rounded-lg">手动生成精华视频</button>
+         </span>
        </div>
+       <div id="missing-banner"></div>
        ${data.items?.length ? `
       <div class="video-grid">
         ${data.items.map(h => `
@@ -378,6 +382,17 @@ async function renderHighlights(el) {
         `).join('')}
       </div>` : '<div class="text-timecut-500 text-center py-16 bg-timecut-800 rounded-xl border border-timecut-700"><svg class="w-12 h-12 mx-auto mb-3 text-timecut-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>暂无精华视频</div>'}
     `;
+    // 缺失日期提示 + 一键补生成
+    try {
+      const m = await API.get('/api/highlights/missing');
+      const banner = document.getElementById('missing-banner');
+      if (banner && m.count > 0) {
+        banner.innerHTML = `<div class="mb-4 flex items-center gap-3 bg-amber-600/15 border border-amber-600/40 rounded-xl px-4 py-3">
+          <span class="text-xs text-amber-300">有 ${m.count} 天有录像但缺精华视频：${m.missing.join('、')}</span>
+          <button onclick="backfillMissing(${JSON.stringify(m.missing).replace(/"/g, '&quot;')})" class="btn ml-auto text-xs bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded-lg">一键补生成</button>
+        </div>`;
+      }
+    } catch (e) { /* 忽略 */ }
     // 若已有生成任务在运行，自动弹出进度面板
     try {
       const [j, d] = await Promise.all([
@@ -403,9 +418,10 @@ window.playHighlight = function(id, dateStr) {
 };
  
  window.triggerHighlight = async function() {
-  if (!confirm('手动生成精华视频：将分析最近一天有录像的文件，可能需要几分钟，确定继续？')) return;
+  const d = document.getElementById('highlight-date')?.value;
+  if (!confirm(d ? `生成 ${d} 的精华视频？可能需要几分钟。` : '手动生成精华视频：将分析最近一天有录像的文件，可能需要几分钟，确定继续？')) return;
   try {
-    const res = await fetch('/api/highlights/trigger', { method: 'POST' });
+    const res = await fetch('/api/highlights/trigger' + (d ? `?date=${d}` : ''), { method: 'POST' });
     const data = await res.json();
     if (data.status === 'ok') {
       toast(data.message || '已开始生成精华视频', 'success');
@@ -416,6 +432,16 @@ window.playHighlight = function(id, dateStr) {
   } catch (e) {
     toast(`触发失败: ${e.message}`, 'error');
   }
+};
+
+window.backfillMissing = async function(dates) {
+  if (!confirm(`将按顺序补生成 ${dates.length} 天的精华视频，可能需要较长时间，确定继续？`)) return;
+  try {
+    const res = await fetch('/api/highlights/backfill', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({dates}) });
+    const data = await res.json();
+    if (data.status === 'ok') { toast(data.message, 'success'); openJobPanel('highlight'); }
+    else toast(data.message || '触发失败', 'error');
+  } catch (e) { toast(`触发失败: ${e.message}`, 'error'); }
 };
 
 // ══════════ 生成任务进度面板（多 tab：精华视频 / 日记，进度条 + 滚动日志）══════════
