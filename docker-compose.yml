@@ -33,6 +33,10 @@ services:
       - TZ=Asia/Shanghai
       - DATA_DIR=/data
       - GO2RTC_URL=http://host.docker.internal:1984
+    # 可选 GPU 硬件解码（AMD/Intel 核显 VAAPI）：取消下面三行注释，
+    # 并在 .env 里加 TIMECUT_FFMPEG_HWACCEL=vaapi
+    # devices:
+    #   - /dev/dri:/dev/dri
     extra_hosts:
       - "host.docker.internal:host-gateway"
     env_file:
