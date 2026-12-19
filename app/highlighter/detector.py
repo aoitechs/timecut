@@ -17,10 +17,13 @@ SCORE_FLOOR = 0.008
 # 粗扫命中阈值（关键帧间隔数秒，分数语义与精扫不同，刻意放宽保召回）：
 # scene 分数对持续小幅运动不敏感，signalstats YDIF（平均亮度差）更稳，
 # 两者任一命中即视为疑似活动。阈值可用环境变量微调。
-COARSE_SCENE_THRESHOLD = float(os.environ.get("TIMECUT_COARSE_SCENE", "0.002"))
-COARSE_YDIF_THRESHOLD = float(os.environ.get("TIMECUT_COARSE_YDIF", "1.0"))
+COARSE_SCENE_THRESHOLD = float(os.environ.get("TIMECUT_COARSE_SCENE", "0.01"))
+COARSE_YDIF_THRESHOLD = float(os.environ.get("TIMECUT_COARSE_YDIF", "2.5"))
 # 粗扫命中点向两侧外扩的精扫窗口（秒）；窗口间隔小于该值时合并
-COARSE_EXPAND_SEC = float(os.environ.get("TIMECUT_COARSE_EXPAND", "45"))
+COARSE_EXPAND_SEC = float(os.environ.get("TIMECUT_COARSE_EXPAND", "20"))
+# 弱命中需连续该帧数才成窗口（过滤光线/噪点单帧触发）；
+# 强命中（scene>=3 倍阈值或 YDIF>=2.5 倍阈值）单帧立即成窗口保召回
+COARSE_CONSEC_FRAMES = int(os.environ.get("TIMECUT_COARSE_CONSEC", "2"))
 # 候选窗口覆盖超过全长该比例时直接全量精扫，省去多次 seek 开销
 COARSE_FULL_COVERAGE = 0.7
 # 短于该时长的文件不值得粗扫，直接精扫
@@ -130,6 +133,7 @@ class MotionDetector:
             "coarse_scene": COARSE_SCENE_THRESHOLD,
             "coarse_ydif": COARSE_YDIF_THRESHOLD,
             "coarse_expand": COARSE_EXPAND_SEC,
+            "coarse_consec": COARSE_CONSEC_FRAMES,
         }
 
     def scene_scores(self, video_path: Path) -> list[tuple[float, float]]:
@@ -196,12 +200,25 @@ class MotionDetector:
         cur_ts = None
         cur_scene = 0.0
         cur_ydif = 0.0
+        run = 0  # 连续弱命中帧数
 
         def flush():
-            if cur_ts is not None and cur_ts > 0 and (
-                    cur_scene >= COARSE_SCENE_THRESHOLD
-                    or cur_ydif >= COARSE_YDIF_THRESHOLD):
+            nonlocal run
+            if cur_ts is None or cur_ts <= 0:
+                return
+            strong = (cur_scene >= COARSE_SCENE_THRESHOLD * 3
+                      or cur_ydif >= COARSE_YDIF_THRESHOLD * 2.5)
+            weak = (cur_scene >= COARSE_SCENE_THRESHOLD
+                    or cur_ydif >= COARSE_YDIF_THRESHOLD)
+            if strong:
                 hits.append(cur_ts)
+                run = max(run, COARSE_CONSEC_FRAMES)
+            elif weak:
+                run += 1
+                if run >= COARSE_CONSEC_FRAMES:
+                    hits.append(cur_ts)
+            else:
+                run = 0
 
         for line in stderr.splitlines():
             if "pts_time:" in line:
