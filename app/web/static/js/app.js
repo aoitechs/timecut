@@ -158,7 +158,7 @@ function missingItemHtml(date) {
   const d = new Date(date + 'T00:00:00');
   const label = `${d.getMonth() + 1}月${d.getDate()}日 ${'周' + '日一二三四五六'[d.getDay()]}`;
   return `<div class="hl-item">
-    <div class="hl-thumb" style="background:linear-gradient(135deg,#5e4a0f,#ffc24d)"></div>
+    <div class="hl-thumb-missing" title="未生成"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
     <div class="hl-meta"><b>${label}</b><small>有录像 · 未生成精华</small></div>
     <span class="pill p-warn">未生成</span>
     <button onclick="triggerHighlightDate('${date}')" class="btn grad-btn text-xs px-3 py-1.5">生成</button>
@@ -420,6 +420,49 @@ function strategyLabel(s) {
   return { ai: '大模型筛选', motion: '运动检测' }[s] || (s + ' 策略');
 }
 
+const HL_PAGE = 14;
+let hlShowCount = HL_PAGE;      // 已生成默认只渲染最近 14 条
+let hlMissingOpen = false;      // 未生成默认折叠成汇总条
+let hlCache = null;             // {items, total, missing} 供展开/加载更多时局部重渲染
+
+function hlListHtml() {
+  const { items, total, missing } = hlCache;
+  const missDates = (missing.missing || []).slice().reverse();
+  const shown = items.slice(0, hlShowCount);
+  const remain = total - shown.length;
+  return `
+    ${missDates.length ? `
+    <div class="hl-missing-summary" onclick="toggleMissingList()">
+      <div class="hl-thumb-missing"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+      <div class="hl-meta"><b>${missDates.length} 天未生成</b><small>${missDates[missDates.length - 1]} 至 ${missDates[0]} · 点击${hlMissingOpen ? '收起' : '展开逐日生成'}</small></div>
+      <span class="text-[#ffd166] text-sm font-bold">${hlMissingOpen ? '▾' : '▸'}</span>
+    </div>
+    ${hlMissingOpen ? missDates.map(missingItemHtml).join('') : ''}` : ''}
+    ${shown.length ? shown.map(hlItemHtml).join('')
+      : (missDates.length ? '' : '<div class="text-sm text-[#c3c6ea] py-12 text-center">暂无精华视频</div>')}
+    ${remain > 0 ? `<button class="hl-load-more" onclick="loadMoreHighlights()">加载更多（还剩 ${remain} 个）</button>` : ''}`;
+}
+
+window.toggleMissingList = function() {
+  hlMissingOpen = !hlMissingOpen;
+  const box = document.getElementById('hl-list');
+  if (box && hlCache) box.innerHTML = hlListHtml();
+};
+
+window.loadMoreHighlights = async function() {
+  if (!hlCache) return;
+  hlShowCount += HL_PAGE;
+  if (hlShowCount > hlCache.items.length && hlCache.items.length < hlCache.total) {
+    try {
+      const page = Math.floor(hlCache.items.length / 100) + 1;
+      const more = await API.get(`/api/highlights?page=${page + 1}&page_size=100&sort=desc`);
+      hlCache.items = hlCache.items.concat(more.items || []);
+    } catch (e) { /* 拉取失败就只显示已有 */ }
+  }
+  const box = document.getElementById('hl-list');
+  if (box) box.innerHTML = hlListHtml();
+};
+
 async function renderHighlights(el) {
   el.innerHTML = '<div class="text-center py-20 text-[#c3c6ea]"><div class="animate-spin w-8 h-8 border-2 border-[#7c6cff] border-t-transparent rounded-full mx-auto mb-3"></div>加载中...</div>';
   try {
@@ -427,10 +470,8 @@ async function renderHighlights(el) {
       API.get('/api/highlights?page_size=100&sort=desc'),
       API.get('/api/highlights/missing').catch(() => ({ missing: [], count: 0 })),
     ]);
-    const rows = [
-      ...(missing.missing || []).slice().reverse().map(date => ({ date, missing: true })),
-      ...(data.items || []).map(h => ({ date: h.date, h })),
-    ].sort((a, b) => b.date.localeCompare(a.date));
+    hlCache = { items: data.items || [], total: data.total || 0, missing };
+    hlShowCount = HL_PAGE;
     el.innerHTML = `
     <div class="hl-grid">
       <div class="glass p-4">
@@ -448,9 +489,8 @@ async function renderHighlights(el) {
           <span class="card-title" style="margin:0">精华视频</span>
           <span class="text-xs text-[#c3c6ea]">已生成 ${data.total} 个${missing.count ? ` · <span class="warn">${missing.count} 天未生成</span>` : ''}</span>
         </div>
-        <div class="flex flex-col gap-1.5">
-          ${rows.length ? rows.map(r => r.missing ? missingItemHtml(r.date) : hlItemHtml(r.h)).join('')
-            : '<div class="text-sm text-[#c3c6ea] py-12 text-center">暂无精华视频</div>'}
+        <div class="flex flex-col gap-1.5" id="hl-list">
+          ${hlListHtml()}
         </div>
       </div>
     </div>`;
