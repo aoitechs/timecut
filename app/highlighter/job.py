@@ -34,8 +34,8 @@ class Job:
         # 否则取消后队列还会继续跑下一天。由调度入口 clear_cancel() 显式清除。
         if not hasattr(self, "cancelled"):
             self.cancelled = False
-        if not hasattr(self, "_proc"):
-            self._proc = None
+        if not hasattr(self, "_procs"):
+            self._procs = set()
 
     # ── 取消 ──
     def clear_cancel(self):
@@ -47,13 +47,14 @@ class Job:
         with self._lock:
             was = self.running or not self.cancelled
             self.cancelled = True
-            proc = self._proc
+            procs = list(self._procs)
             self._append("收到停止请求，正在取消...")
-        if proc is not None and proc.poll() is None:
-            try:
-                proc.terminate()
-            except Exception:
-                pass
+        for proc in procs:
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
         return was
 
     def is_cancelled(self) -> bool:
@@ -62,7 +63,7 @@ class Job:
 
     def register_proc(self, proc):
         with self._lock:
-            self._proc = proc
+            self._procs.add(proc)
             cancelled = self.cancelled
         if cancelled and proc.poll() is None:
             try:
@@ -72,8 +73,7 @@ class Job:
 
     def unregister_proc(self, proc):
         with self._lock:
-            if self._proc is proc:
-                self._proc = None
+            self._procs.discard(proc)
 
     def check_cancelled(self):
         if self.is_cancelled():
