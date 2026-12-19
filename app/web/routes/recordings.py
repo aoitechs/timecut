@@ -2,8 +2,11 @@
 
 import logging
 import re
+import shutil
 import subprocess
 import time
+from datetime import datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Query, HTTPException, Response
 from fastapi.responses import FileResponse
@@ -141,6 +144,64 @@ def recording_thumbnail(recording_id: int):
             return Response(status_code=204)
     return FileResponse(str(thumb_path), media_type="image/jpeg",
                         headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.delete("/by-date/{date}")
+def delete_recordings_by_date(date: str):
+    """清理某日原始录像：删除 recordings/<date> 整个日期目录 + DB 记录。
+
+    精华视频不受影响；删除后该日无法重新生成精华。严格校验日期格式并
+    确认目标在 recordings 目录内，防路径穿越。生成任务正在跑该日时拒绝。
+    """
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise HTTPException(400, "日期格式无效")
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(400, "日期无效")
+    from highlighter.job import job
+    if job.running and job.date == date:
+        raise HTTPException(409, "该日精华正在生成中，不能清理原录像")
+    rec_root = settings.recordings_dir.resolve()
+    day_dir = (rec_root / date).resolve()
+    if day_dir.parent != rec_root or day_dir.name != date:
+        raise HTTPException(400, "路径无效")
+    if not day_dir.is_dir():
+        raise HTTPException(404, "该日原始录像不存在")
+    files = [f for f in day_dir.rglob("*") if f.is_file()]
+    total_bytes = 0
+    for f in files:
+        try:
+            total_bytes += f.stat().st_size
+        except OSError:
+            pass
+    shutil.rmtree(day_dir)
+    # 清理 DB 记录（file_path 以日期目录开头，或 start_time 在该日）
+    session = get_session()
+    try:
+        deleted = session.query(Recording).filter(
+            (Recording.file_path.like(f"{date}/%"))
+            | ((Recording.start_time >= date)
+               & (Recording.start_time < f"{date}T23:59:59"))
+        ).delete(synchronize_session=False)
+        session.commit()
+    except Exception as e:
+        session.rollback()
+        logger.warning(f"清理录像 DB 记录失败: {e}")
+        deleted = 0
+    finally:
+        session.close()
+    _stats_cache.update(at=0.0, data=None)
+    logger.info(f"已清理 {date} 原始录像：{len(files)} 个文件，"
+                f"释放 {total_bytes / 1024**3:.2f} GB，DB 记录 {deleted} 条")
+    return {
+        "status": "ok", "date": date,
+        "deleted_files": len(files),
+        "freed_bytes": total_bytes,
+        "freed_mb": round(total_bytes / 1024 / 1024, 1),
+        "freed_gb": round(total_bytes / 1024**3, 2),
+        "deleted_records": deleted,
+    }
 
 
 @router.get("/dates")
