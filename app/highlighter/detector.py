@@ -6,9 +6,25 @@ import subprocess
 from pathlib import Path
 
 from config import settings
+from . import analysis_cache
 from .job import job, JobCancelled
 
 logger = logging.getLogger("timecut.detector")
+
+# 精扫保存的 scene 分数下限：灵敏度映射的最低阈值是 0.01，
+# 存到 0.008 保证改灵敏度后可直接用缓存分数重新过滤，无需重解码。
+SCORE_FLOOR = 0.008
+# 粗扫命中阈值（关键帧间隔数秒，分数语义与精扫不同，刻意放宽保召回）：
+# scene 分数对持续小幅运动不敏感，signalstats YDIF（平均亮度差）更稳，
+# 两者任一命中即视为疑似活动。阈值可用环境变量微调。
+COARSE_SCENE_THRESHOLD = float(os.environ.get("TIMECUT_COARSE_SCENE", "0.002"))
+COARSE_YDIF_THRESHOLD = float(os.environ.get("TIMECUT_COARSE_YDIF", "1.0"))
+# 粗扫命中点向两侧外扩的精扫窗口（秒）；窗口间隔小于该值时合并
+COARSE_EXPAND_SEC = float(os.environ.get("TIMECUT_COARSE_EXPAND", "45"))
+# 候选窗口覆盖超过全长该比例时直接全量精扫，省去多次 seek 开销
+COARSE_FULL_COVERAGE = 0.7
+# 短于该时长的文件不值得粗扫，直接精扫
+COARSE_MIN_DURATION = 60.0
 
 
 def sort_by_score_round_robin(segments: list, hour_of) -> list:
@@ -96,67 +112,210 @@ class MotionDetector:
         logger.info(f"检测到 {len(segments)} 个运动片段")
         return segments
 
-    def _detect_scenes(self, video_path: Path) -> list[float]:
-        # 可选 VAAPI 硬件解码：TIMECUT_FFMPEG_HWACCEL=vaapi 时启用，
-        # 需容器直通 /dev/dri。失败自动回退 CPU 命令重试一次。
-        # 降采样提速：fps=2 抽帧 + 缩到 640 宽再做 scene 检测。
-        # 全帧全分辨率时 hwdownload+scene 是瓶颈（单片段约 90s）；
-        # 抽帧后 pts_time 仍是原始时间戳，阈值语义不变（比较相邻采样帧）。
+    @staticmethod
+    def coarse_enabled() -> bool:
+        env = os.environ.get("TIMECUT_COARSE_SCAN", "").strip().lower()
+        if env in ("0", "false", "off", "no"):
+            return False
+        if env in ("1", "true", "on", "yes"):
+            return True
+        return bool(getattr(settings, "coarse_scan_enabled", True))
+
+    def _cache_params(self) -> dict:
+        # 参数与灵敏度无关：原始分数存到 SCORE_FLOOR，改灵敏度只重新过滤。
+        # 粗扫开关/阈值变化会改变候选窗口，必须进缓存键。
+        return {
+            "floor": SCORE_FLOOR,
+            "coarse": self.coarse_enabled(),
+            "coarse_scene": COARSE_SCENE_THRESHOLD,
+            "coarse_ydif": COARSE_YDIF_THRESHOLD,
+            "coarse_expand": COARSE_EXPAND_SEC,
+        }
+
+    def scene_scores(self, video_path: Path) -> list[tuple[float, float]]:
+        """[(时间戳, scene 分数)]，分数 >= SCORE_FLOOR。优先命中落盘缓存。"""
+        params = self._cache_params()
+        cached = analysis_cache.get("scene", video_path, params)
+        if cached is not None:
+            return [(float(ts), float(sc)) for ts, sc in cached.get("scores", [])]
+        scores = self._scan_scores(video_path)
+        if scores is not None:
+            analysis_cache.put("scene", video_path, params,
+                               {"scores": [[round(ts, 3), round(sc, 6)]
+                                           for ts, sc in scores]})
+            return scores
+        return []
+
+    def _scan_scores(self, video_path: Path) -> list[tuple[float, float]] | None:
+        """实际扫描。返回 None 表示扫描失败（不写缓存，避免把失败当空结果）。"""
+        duration = self._get_duration(video_path)
+        if self.coarse_enabled() and duration >= COARSE_MIN_DURATION:
+            windows = self._coarse_windows(video_path, duration)
+            if windows is not None:
+                if not windows:
+                    logger.info(f"粗扫判定全静止，跳过精扫: {video_path.name}")
+                    return []
+                coverage = sum(e - s for s, e in windows) / duration
+                if coverage <= COARSE_FULL_COVERAGE:
+                    logger.info(
+                        f"粗扫候选窗口 {len(windows)} 个，覆盖 {coverage:.0%}，"
+                        f"只精扫窗口: {video_path.name}")
+                    scores: list[tuple[float, float]] = []
+                    for start, end in windows:
+                        part = self._fine_scan(video_path, start, end)
+                        if part is None:
+                            return None
+                        scores.extend(part)
+                    scores.sort()
+                    return scores
+                logger.info(f"粗扫覆盖 {coverage:.0%} 过高，全量精扫: {video_path.name}")
+        return self._fine_scan(video_path, 0.0, None)
+
+    def _coarse_windows(self, video_path: Path,
+                        duration: float) -> list[tuple[float, float]] | None:
+        """只解关键帧判静止，返回疑似活动窗口；全静止返回 []；失败返回 None（回退全量）。
+
+        粗扫走 CPU 解关键帧：关键帧量只有全帧的 1/50~1/100，CPU 足够，
+        也避开 VAAPI 与 -skip_frame 的兼容性问题。
+        """
+        vf = ("scale=320:-2,signalstats,select='gte(scene,0)',"
+              "metadata=print")
+        cmd = ["ffmpeg", "-skip_frame", "nokey", "-i", str(video_path),
+               "-filter:v", vf, "-f", "null", "-"]
+        try:
+            returncode, stderr = self._run_ffmpeg(cmd)
+        except JobCancelled:
+            raise
+        except (subprocess.TimeoutExpired, FileNotFoundError):
+            return None
+        job.check_cancelled()
+        if returncode != 0:
+            logger.warning(f"粗扫失败，回退全量精扫: {video_path.name}")
+            return None
+        hits = []
+        cur_ts = None
+        cur_scene = 0.0
+        cur_ydif = 0.0
+
+        def flush():
+            if cur_ts is not None and cur_ts > 0 and (
+                    cur_scene >= COARSE_SCENE_THRESHOLD
+                    or cur_ydif >= COARSE_YDIF_THRESHOLD):
+                hits.append(cur_ts)
+
+        for line in stderr.splitlines():
+            if "pts_time:" in line:
+                flush()
+                cur_scene = cur_ydif = 0.0
+                cur_ts = None
+                for p in line.split():
+                    if p.startswith("pts_time:"):
+                        try:
+                            cur_ts = float(p.split(":")[1])
+                        except ValueError:
+                            pass
+                        break
+            elif "lavfi.scene_score=" in line:
+                try:
+                    cur_scene = float(line.rsplit("=", 1)[1])
+                except ValueError:
+                    pass
+            elif "lavfi.signalstats.YDIF=" in line:
+                try:
+                    cur_ydif = float(line.rsplit("=", 1)[1])
+                except ValueError:
+                    pass
+        flush()
+        if not hits:
+            return []
+        windows: list[list[float]] = []
+        for ts in sorted(hits):
+            start = max(0.0, ts - COARSE_EXPAND_SEC)
+            end = min(duration, ts + COARSE_EXPAND_SEC)
+            if windows and start - windows[-1][1] <= COARSE_EXPAND_SEC:
+                windows[-1][1] = max(windows[-1][1], end)
+            else:
+                windows.append([start, end])
+        return [(s, e) for s, e in windows]
+
+    def _fine_scan(self, video_path: Path, start: float,
+                   end: float | None) -> list[tuple[float, float]] | None:
+        """fps=2 / 640 宽精扫 [start, end]（end=None 为全文件），返回原始分数。
+
+        可选 VAAPI 硬件解码：TIMECUT_FFMPEG_HWACCEL=vaapi 时启用，
+        需容器直通 /dev/dri。失败自动回退 CPU 命令重试一次。
+        窗口模式用输入 seek（-ss 在 -i 前），pts_time 相对窗口起点，需加偏移。
+        """
         hwaccel = os.environ.get("TIMECUT_FFMPEG_HWACCEL", "").lower()
-        scene_filter = f"select='gt(scene,{self._scene_threshold})',showinfo"
+        scene_filter = (f"select='gte(scene,{SCORE_FLOOR})',"
+                        "metadata=print:key=lavfi.scene_score")
         cpu_filter = f"fps=2,scale=640:-2,{scene_filter}"
+        seek = []
+        if start > 0:
+            seek += ["-ss", f"{start:.3f}"]
+        limit = []
+        if end is not None:
+            limit = ["-t", f"{max(0.1, end - start):.3f}"]
         if hwaccel == "vaapi":
             cmd = [
                 "ffmpeg",
                 "-hwaccel", "vaapi",
                 "-hwaccel_device", os.environ.get("TIMECUT_VAAPI_DEVICE", "/dev/dri/renderD128"),
                 "-hwaccel_output_format", "vaapi",
-                "-i", str(video_path),
+                *seek, "-i", str(video_path), *limit,
                 "-filter:v", f"fps=2,scale_vaapi=w=640:h=-2,hwdownload,format=nv12,{scene_filter}",
                 "-f", "null", "-",
             ]
         else:
-            cmd = [
-                "ffmpeg",
-                "-i", str(video_path),
-                "-filter:v", cpu_filter,
-                "-f", "null", "-",
-            ]
+            cmd = ["ffmpeg", *seek, "-i", str(video_path), *limit,
+                   "-filter:v", cpu_filter, "-f", "null", "-"]
         try:
             returncode, stderr = self._run_ffmpeg(cmd)
             if hwaccel == "vaapi" and returncode != 0:
                 job.check_cancelled()
                 logger.warning("VAAPI 解码失败，回退 CPU: %s", stderr[-500:])
-                cpu_cmd = [
-                    "ffmpeg", "-i", str(video_path),
-                    "-filter:v", cpu_filter, "-f", "null", "-",
-                ]
+                cpu_cmd = ["ffmpeg", *seek, "-i", str(video_path), *limit,
+                           "-filter:v", cpu_filter, "-f", "null", "-"]
                 returncode, stderr = self._run_ffmpeg(cpu_cmd)
         except JobCancelled:
             raise
         except (subprocess.TimeoutExpired, FileNotFoundError):
-            return []
+            return None
         job.check_cancelled()
-        timestamps = []
+        if returncode != 0:
+            logger.warning(f"精扫失败 rc={returncode}: {video_path.name}")
+            return None
+        scores = []
+        cur_ts = None
         for line in stderr.splitlines():
             if "pts_time:" in line:
+                cur_ts = None
+                for p in line.split():
+                    if p.startswith("pts_time:"):
+                        try:
+                            cur_ts = float(p.split(":")[1]) + start
+                        except ValueError:
+                            pass
+                        break
+            elif "lavfi.scene_score=" in line and cur_ts is not None:
                 try:
-                    parts = line.split()
-                    for p in parts:
-                        if p.startswith("pts_time:"):
-                            ts = float(p.split(":")[1])
-                            timestamps.append(ts)
-                            break
-                except (ValueError, IndexError):
-                    continue
-        duration = self._get_duration(video_path)
-        if duration and timestamps:
-            deduped = [timestamps[0]]
-            for ts in timestamps[1:]:
-                if ts - deduped[-1] > 2.0:
-                    deduped.append(ts)
-            return deduped
-        return timestamps
+                    scores.append((cur_ts, float(line.rsplit("=", 1)[1])))
+                except ValueError:
+                    pass
+                cur_ts = None
+        return scores
+
+    def _detect_scenes(self, video_path: Path) -> list[float]:
+        """超过当前灵敏度阈值的 scene 时间戳（2 秒内去重，与旧行为一致）"""
+        timestamps = [ts for ts, sc in self.scene_scores(video_path)
+                      if sc > self._scene_threshold]
+        if not timestamps:
+            return []
+        deduped = [timestamps[0]]
+        for ts in timestamps[1:]:
+            if ts - deduped[-1] > 2.0:
+                deduped.append(ts)
+        return deduped
 
     @staticmethod
     def _run_ffmpeg(cmd: list) -> tuple[int, str]:
