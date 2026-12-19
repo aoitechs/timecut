@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import os
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -101,12 +103,26 @@ class HighlightScheduler:
         job.log_line(f"开始生成 {date_str} 的精华视频，共 {len(video_files)} 个录像片段")
         try:
             all_segments = []  # list of (MotionSegment, source_file_path)
-            for i, vf in enumerate(video_files, 1):
-                job.check_cancelled()
-                job.set_stage("分析录像", done=i - 1, total=len(video_files), current=vf.name)
-                job.log_line(f"[{i}/{len(video_files)}] 运动检测: {vf.name}")
-                segments = self._detector.analyze(vf)
-                for seg in segments:
+            # 多文件并行分析：4K 硬解单路吞吐有限，核显/CPU 都有余量，
+            # 默认 4 路（TIMECUT_ANALYZE_WORKERS 可调）。结果按文件顺序合并。
+            workers = max(1, int(os.environ.get("TIMECUT_ANALYZE_WORKERS", "4")))
+            job.set_stage("分析录像", done=0, total=len(video_files), current=f"{workers} 路并行")
+            job.log_line(f"{workers} 路并行分析 {len(video_files)} 个录像片段")
+            results: dict[int, list] = {}
+            done_count = 0
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(self._detector.analyze, vf): i
+                           for i, vf in enumerate(video_files)}
+                for fut in as_completed(futures):
+                    job.check_cancelled()
+                    i = futures[fut]
+                    results[i] = fut.result()  # JobCancelled 在此抛出
+                    done_count += 1
+                    job.set_stage("分析录像", done=done_count, total=len(video_files),
+                                  current=video_files[i].name)
+                    job.log_line(f"[{done_count}/{len(video_files)}] 完成: {video_files[i].name}")
+            for i, vf in enumerate(video_files):
+                for seg in results.get(i, []):
                     all_segments.append((seg, vf))
             if not all_segments:
                 job.finish(False, "未检测到运动，跳过精华生成")
