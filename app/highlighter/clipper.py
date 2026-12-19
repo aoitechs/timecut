@@ -105,7 +105,9 @@ class HighlightClipper:
                 for p, psrc in selected:
                     if abs(global_start((p, psrc)) - t) < min_gap:
                         return
-            piece = self._cap_segment(seg, scene_ts(src))
+            # 懒求值：只有长片段且无人物时间戳时才需要 scene 时间戳，
+            # 否则传 callable 不触发，避免整文件白白重解码一遍
+            piece = self._cap_segment(seg, lambda: scene_ts(src))
             remaining = self.target_duration - sel_total
             if piece.duration > remaining:
                 if remaining < 10:
@@ -137,10 +139,11 @@ class HighlightClipper:
         selected.sort(key=global_start)
         return selected
 
-    def _cap_segment(self, seg: MotionSegment, scene_ts: list[float]) -> MotionSegment:
+    def _cap_segment(self, seg: MotionSegment, scene_ts) -> MotionSegment:
         """把片段截断到最多 max_segment_seconds 秒。
 
         窗口优先级：人物最密集 > 运动（scene 变化）最密集 > 片段中部兜底。
+        scene_ts 可传 list 或无参 callable（懒求值，避免无谓的整文件重检测）。
         """
         max_sec = self.max_segment_seconds
         if seg.duration <= max_sec:
@@ -150,6 +153,8 @@ class HighlightClipper:
             in_seg = [t for t in person_ts if seg.start <= t <= seg.end]
             if in_seg:
                 return self._densest_window(seg, in_seg, max_sec)
+        if callable(scene_ts):
+            scene_ts = scene_ts()
         if scene_ts:
             in_seg = [t for t in scene_ts if seg.start <= t <= seg.end]
             if in_seg:
