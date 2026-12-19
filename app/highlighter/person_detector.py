@@ -8,6 +8,8 @@
 """
 
 import logging
+import subprocess
+import tempfile
 from pathlib import Path
 
 try:
@@ -19,6 +21,7 @@ except ImportError:
 
 from config import settings
 from highlighter.ai_selector import extract_frame
+from highlighter.job import job, JobCancelled
 
 logger = logging.getLogger("timecut.person_detector")
 
@@ -52,16 +55,74 @@ class PersonDetector:
 
     def person_timestamps(self, video_path: Path, start: float, end: float,
                           frames: int) -> list[float]:
-        """在 [start, end] 区间内均匀采样 frames 帧，返回检测到人的时间戳（绝对秒）"""
-        if not self.available or frames <= 0:
+        """在 [start, end] 区间内均匀采样 frames 帧，返回检测到人的时间戳（绝对秒）
+
+        批量抽帧：一次 ffmpeg 顺序解码抽全部采样帧，替代每帧一个进程 +
+        每次从关键帧重解 GOP。抽到的帧与采样时间戳按顺序对应
+        （内容时刻与标注时刻偏差 < 半个采样间隔，对人物窗定位无影响）。
+        批量失败时回退逐帧抽取。
+        """
+        if not self.available or frames <= 0 or end <= start:
             return []
+        timestamps = [start + (end - start) * (i + 0.5) / frames
+                      for i in range(frames)]
+        jpegs = extract_frames_batch(video_path, start, end, frames)
+        if jpegs is None:
+            jpegs = [extract_frame(video_path, ts) for ts in timestamps]
         hits = []
-        for i in range(frames):
-            ts = start + (end - start) * (i + 0.5) / frames
-            jpeg = extract_frame(video_path, ts)
+        for ts, jpeg in zip(timestamps, jpegs):
+            job.check_cancelled()
             if jpeg and self._frame_has_person(jpeg):
                 hits.append(ts)
         return hits
+
+
+def extract_frames_batch(video_path: Path, start: float, end: float,
+                         frames: int) -> list[bytes | None] | None:
+    """一次 ffmpeg 抽取 [start, end] 内均匀分布的 frames 帧 JPEG。
+
+    成功返回与 frames 等长的列表（个别帧缺失为 None）；
+    整体失败返回 None，调用方回退逐帧抽取。
+    """
+    duration = end - start
+    if frames <= 0 or duration <= 0:
+        return None
+    fps = frames / duration
+    with tempfile.TemporaryDirectory(prefix="timecut_yolo_") as td:
+        pattern = str(Path(td) / "f_%04d.jpg")
+        cmd = [
+            "ffmpeg", "-y", "-v", "error",
+            "-ss", f"{start:.3f}", "-i", str(video_path),
+            "-t", f"{duration:.3f}",
+            "-vf", f"fps={fps:.6f},scale=640:-1",
+            "-q:v", "5", pattern,
+        ]
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, text=True)
+        job.register_proc(proc)
+        try:
+            _, stderr = proc.communicate(timeout=300)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            logger.warning(f"YOLO 批量抽帧超时: {video_path.name}")
+            return None
+        finally:
+            job.unregister_proc(proc)
+        if job.is_cancelled():
+            raise JobCancelled()
+        files = sorted(Path(td).glob("f_*.jpg"))
+        if proc.returncode != 0 or not files:
+            logger.warning(
+                f"YOLO 批量抽帧失败 rc={proc.returncode}: {(stderr or '')[-300:]}")
+            return None
+        jpegs: list[bytes | None] = []
+        for i in range(frames):
+            if i < len(files) and files[i].stat().st_size > 0:
+                jpegs.append(files[i].read_bytes())
+            else:
+                jpegs.append(None)
+        return jpegs
 
     def _frame_has_person(self, jpeg: bytes) -> bool:
         """判断一帧 JPEG 是否检测到人（存在任一 > 置信度阈值的 person 框）"""
