@@ -103,6 +103,10 @@ def get_settings():
         "diary_max_segments": settings.diary_max_segments,
         "yolo_enabled": settings.yolo_enabled,
         "yolo_confidence": settings.yolo_confidence,
+        # 只读状态（通知/硬解走 .env 配置，界面只展示不回传密钥）
+        "notify_serverchan_configured": bool(settings.serverchan_sendkey),
+        "notify_webhook_configured": bool(settings.notify_webhook_url),
+        "ffmpeg_hwaccel": __import__("os").environ.get("TIMECUT_FFMPEG_HWACCEL", "") or "cpu",
     }
 
 
