@@ -6,6 +6,10 @@ from datetime import datetime
 LOG_MAX = 300
 
 
+class JobCancelled(Exception):
+    """任务被用户手动取消"""
+
+
 class Job:
     """记录一次生成任务（精华视频 / 日记）的进度与日志，跨线程读写需加锁"""
 
@@ -26,6 +30,54 @@ class Job:
         self.message = ""
         self.error = ""
         self.log = []        # [{t: "HH:MM:SS", text: str}]
+        # cancelled 独立于 _reset：补生成队列中单日任务 start() 不能清掉取消标记，
+        # 否则取消后队列还会继续跑下一天。由调度入口 clear_cancel() 显式清除。
+        if not hasattr(self, "cancelled"):
+            self.cancelled = False
+        if not hasattr(self, "_proc"):
+            self._proc = None
+
+    # ── 取消 ──
+    def clear_cancel(self):
+        with self._lock:
+            self.cancelled = False
+
+    def request_cancel(self) -> bool:
+        """请求取消：置标记并终止当前 ffmpeg 子进程。返回是否有任务在跑/排队。"""
+        with self._lock:
+            was = self.running or not self.cancelled
+            self.cancelled = True
+            proc = self._proc
+            self._append("收到停止请求，正在取消...")
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        return was
+
+    def is_cancelled(self) -> bool:
+        with self._lock:
+            return self.cancelled
+
+    def register_proc(self, proc):
+        with self._lock:
+            self._proc = proc
+            cancelled = self.cancelled
+        if cancelled and proc.poll() is None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+    def unregister_proc(self, proc):
+        with self._lock:
+            if self._proc is proc:
+                self._proc = None
+
+    def check_cancelled(self):
+        if self.is_cancelled():
+            raise JobCancelled()
 
     def start(self, date: str, total: int = 0):
         with self._lock:
@@ -89,6 +141,7 @@ class Job:
                 "percent": self.percent,
                 "message": self.message,
                 "error": self.error,
+                "cancelled": self.cancelled,
                 "log": list(self.log),
             }
 
