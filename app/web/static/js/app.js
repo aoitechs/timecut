@@ -44,7 +44,7 @@ function toast(msg, type = 'info') {
  
  // ── 导航 ──
  const PAGES = ['dashboard', 'live', 'recordings', 'highlights', 'diary', 'settings'];
-const PAGE_TITLES = { dashboard: '仪表盘', live: '实时画面', recordings: '录像回看', highlights: '精华视频', diary: '日记', settings: '系统设置' };
+const PAGE_TITLES = { dashboard: '概览', live: '直播', recordings: '录像', highlights: '精华', diary: '日记', settings: '设置' };
  
  function navigate(page) {
    document.querySelectorAll('.nav-link').forEach(el => el.classList.remove('active'));
@@ -74,7 +74,7 @@ const PAGE_TITLES = { dashboard: '仪表盘', live: '实时画面', recordings: 
      const txt = document.getElementById('status-text');
      if (h.status === 'ok') {
        dot.className = 'w-2 h-2 rounded-full bg-green-500';
-       txt.textContent = h.recording ? '录制中' : '已就绪';
+       txt.textContent = h.recording ? '录像中' : '已就绪'; if (h.version) { const v='v'+h.version; const b=document.getElementById('version-badge'); if(b)b.textContent=v; const f=document.getElementById('version-foot'); if(f)f.textContent=v; }
      } else {
        dot.className = 'w-2 h-2 rounded-full bg-yellow-500';
        txt.textContent = '异常';
@@ -90,71 +90,147 @@ const PAGE_TITLES = { dashboard: '仪表盘', live: '实时画面', recordings: 
    if (renderers[page]) renderers[page](content);
  }
  
- // ══════════ 仪表盘 ══════════
- async function renderDashboard(el) {
-   el.innerHTML = '<div class="text-timecut-400 text-center py-20"><div class="animate-spin w-8 h-8 border-2 border-accent-500 border-t-transparent rounded-full mx-auto mb-3"></div>加载中...</div>';
-   try {
-     const [health, stats, highlights, settings] = await Promise.all([
-       API.get('/api/health'), API.get('/api/recordings/stats'), API.get('/api/highlights?page_size=5&sort=desc'), API.get('/api/settings'),
-     ]);
-     el.innerHTML = `
-       <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-         <div class="stat-card bg-timecut-800 rounded-xl p-5 border border-timecut-700">
-           <div class="text-timecut-500 text-xs mb-1">录制状态</div>
-           <div class="text-2xl font-bold text-timecut-100 mb-3">${health.recording ? '<span class="text-green-400">●</span> 录制中' : '<span class="text-yellow-400">●</span> 已停止'}</div>
-           <button onclick="toggleRecording()" class="btn w-full text-center text-sm px-3 py-2 rounded-lg ${health.recording ? 'bg-red-600/20 text-red-400 hover:bg-red-600/30' : 'bg-green-600 text-white hover:bg-green-500'}">${health.recording ? '■ 停止录制' : '● 开始录制'}</button>
-         </div>
-         <div class="stat-card bg-timecut-800 rounded-xl p-5 border border-timecut-700 cursor-pointer hover:border-accent-500/50" onclick="navigate('recordings')">
-           <div class="text-timecut-500 text-xs mb-1">录像总数</div>
-           <div class="flex items-center justify-between">
-             <div class="text-2xl font-bold text-timecut-100">${stats.total_recordings}</div>
-             <svg class="w-5 h-5 text-timecut-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
-           </div>
-           <div class="text-xs text-timecut-500 mt-1">占用 ${stats.total_size_gb} GB · 保留 ${stats.retention_days} 天</div>
-         </div>
-         <div class="stat-card bg-timecut-800 rounded-xl p-5 border border-timecut-700 cursor-pointer hover:border-accent-500/50" onclick="navigate('highlights')">
-           <div class="text-timecut-500 text-xs mb-1">精华视频</div>
-           <div class="flex items-center justify-between">
-             <div class="text-2xl font-bold text-timecut-100">${highlights.total}</div>
-             <svg class="w-5 h-5 text-timecut-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
-           </div>
-           <div class="text-xs text-timecut-500 mt-1">${settings.highlight_enabled ? '自动剪辑已开启' : '自动剪辑已关闭'}</div>
-         </div>
-       </div>
-       <div class="bg-timecut-800 rounded-xl p-5 border border-timecut-700">
-         <h3 class="text-sm font-semibold text-timecut-300 mb-4">摄像头信息</h3>
-         <div class="flex items-center justify-between py-2 border-b border-timecut-700">
-           <span class="text-timecut-400">名称</span>
-           <span class="text-timecut-200">${settings.camera_name || '未设置'}</span>
-         </div>
-         <div class="flex items-center justify-between py-2 border-b border-timecut-700">
-           <span class="text-timecut-400">RTSP 地址</span>
-           <span class="text-timecut-200 font-mono text-xs">${settings.camera_rtsp_url || '未配置'}</span>
-         </div>
-         <div class="flex items-center justify-between py-2">
-           <span class="text-timecut-400">精华检测时间</span>
-           <span class="text-timecut-200">每天 ${settings.highlight_schedule_time}</span>
-         </div>
-       </div>
-       ${highlights.items?.length ? `
-       <div class="mt-6">
-         <h3 class="text-sm font-semibold text-timecut-300 mb-3">最近精华</h3>
-         <div class="video-grid">
-           ${highlights.items.map(h => `
-             <div class="bg-timecut-800 rounded-xl border border-timecut-700 overflow-hidden">
-               <div class="p-4">
-                 <div class="text-sm font-medium text-timecut-200">${h.date}</div>
-                 <div class="text-xs text-timecut-500 mt-1">${h.duration_min} 分钟 · ${h.clip_count} 个片段</div>
-               </div>
-             </div>
-           `).join('')}
-         </div>
-       </div>` : ''}
-     `;
-   } catch (e) { el.innerHTML = `<div class="text-red-400 text-center py-20">加载失败: ${e.message}</div>`; }
- }
- 
- // ══════════ 录制控制 ══════════
+ // ══════════ 日历控件（绿=有精华 黄=有录像未生成 灰=无录像）══════════
+let calMonth = null; // 'YYYY-MM'
+function calMonthStr(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+
+async function renderCalendar(containerId) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  if (!calMonth) calMonth = calMonthStr(new Date());
+  const [y, m] = calMonth.split('-').map(Number);
+  let days = {};
+  try { days = (await API.get(`/api/highlights/calendar?month=${calMonth}`)).days || {}; } catch (e) { /* 忽略 */ }
+  const first = new Date(y, m - 1, 1);
+  const lead = (first.getDay() + 6) % 7; // 周一为首列
+  const total = new Date(y, m, 0).getDate();
+  const today = fmtDate(new Date());
+  let cells = '';
+  for (let i = 0; i < lead; i++) cells += '<div class="cal-d dim"></div>';
+  for (let d = 1; d <= total; d++) {
+    const date = `${calMonth}-${String(d).padStart(2, '0')}`;
+    const st = (days[date] || {}).status || 'none';
+    const cls = st === 'highlight' ? 'has' : st === 'missing' ? 'miss' : '';
+    const dot = st !== 'none' ? '<i></i>' : '';
+    const click = st === 'highlight' ? `onclick="playHighlight(${days[date].highlight_id}, '${date}')"`
+      : st === 'missing' ? `onclick="triggerHighlightDate('${date}')"` : '';
+    const title = st === 'highlight' ? '有精华，点击播放' : st === 'missing' ? '有录像未生成，点击生成' : '无录像';
+    cells += `<div class="cal-d ${cls}${date === today ? ' today' : ''}" ${click} title="${date} ${title}">${d}${dot}</div>`;
+  }
+  box.innerHTML = `
+    <div class="cal-head"><button class="cal-nav" onclick="calShift(-1,'${containerId}')" title="上个月">‹</button>
+    <span>${y} 年 ${m} 月</span>
+    <button class="cal-nav" onclick="calShift(1,'${containerId}')" title="下个月">›</button></div>
+    <div class="cal-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+    <div class="cal-days">${cells}</div>
+    <div class="cal-legend"><span><b style="background:#3ddc97"></b>有精华</span><span><b style="background:#ffd166"></b>有录像未生成</span><span><b style="background:#555"></b>无录像</span></div>`;
+}
+
+window.calShift = function(delta, containerId) {
+  const [y, m] = calMonth.split('-').map(Number);
+  calMonth = calMonthStr(new Date(y, m - 1 + delta, 1));
+  renderCalendar(containerId);
+};
+
+window.triggerHighlightDate = async function(date) {
+  if (!confirm(`生成 ${date} 的精华视频？可能需要几分钟。`)) return;
+  try {
+    const res = await fetch(`/api/highlights/trigger?date=${date}`, { method: 'POST' });
+    const data = await res.json();
+    if (data.status === 'ok') { toast(data.message || '已开始生成', 'success'); openJobPanel('highlight'); }
+    else toast(data.message || '触发失败', 'error');
+  } catch (e) { toast(`触发失败: ${e.message}`, 'error'); }
+};
+
+function hlItemHtml(h) {
+  const d = new Date(h.date + 'T00:00:00');
+  const label = `${d.getMonth() + 1}月${d.getDate()}日 ${'周' + '日一二三四五六'[d.getDay()]}`;
+  return `<div class="hl-item">
+    <img class="hl-thumb" src="/api/highlights/${h.id}/thumbnail" loading="lazy" onclick="playHighlight(${h.id}, '${h.date}')" onerror="this.removeAttribute('src')" alt="">
+    <div class="hl-meta"><b>${label}</b><small>${h.duration_min} 分钟 · ${h.clip_count} 个片段 · ${h.file_size_mb} MB · ${strategyLabel(h.strategy)}</small></div>
+    <span class="pill p-ok">已生成</span>
+    <button onclick="playHighlight(${h.id}, '${h.date}')" class="btn text-xs px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white">播放</button>
+    <button onclick="deleteHighlight(${h.id})" class="btn text-xs px-2.5 py-1.5 rounded-full bg-red-500/15 hover:bg-red-500/30 text-red-300">删除</button>
+  </div>`;
+}
+
+function missingItemHtml(date) {
+  const d = new Date(date + 'T00:00:00');
+  const label = `${d.getMonth() + 1}月${d.getDate()}日 ${'周' + '日一二三四五六'[d.getDay()]}`;
+  return `<div class="hl-item">
+    <div class="hl-thumb" style="background:linear-gradient(135deg,#5e4a0f,#ffc24d)"></div>
+    <div class="hl-meta"><b>${label}</b><small>有录像 · 未生成精华</small></div>
+    <span class="pill p-warn">未生成</span>
+    <button onclick="triggerHighlightDate('${date}')" class="btn grad-btn text-xs px-3 py-1.5">生成</button>
+  </div>`;
+}
+
+// ══════════ 概览 ══════════
+async function renderDashboard(el) {
+  el.innerHTML = '<div class="text-center py-20 text-[#a8abd6]"><div class="animate-spin w-8 h-8 border-2 border-[#7c6cff] border-t-transparent rounded-full mx-auto mb-3"></div>加载中...</div>';
+  try {
+    const [health, stats, highlights, settings, missing, job] = await Promise.all([
+      API.get('/api/health'), API.get('/api/recordings/stats'),
+      API.get('/api/highlights?page_size=8&sort=desc'), API.get('/api/settings'),
+      API.get('/api/highlights/missing').catch(() => ({ missing: [], count: 0 })),
+      API.get('/api/highlights/job').catch(() => ({ running: false })),
+    ]);
+    const today = fmtDate(new Date());
+    const todayHl = (highlights.items || []).find(h => h.date === today);
+    const todayState = job.running
+      ? `<span class="run">生成中 ${job.percent || 0}%</span>`
+      : todayHl ? '<span class="ok">已生成</span>' : '<span class="warn">未生成</span>';
+    const diskPct = stats.disk_percent;
+    el.innerHTML = `
+    <div class="stats-grid">
+      <div class="glass p-4"><div class="stat-label">今日精华</div>
+        <div class="stat-num">${todayState}</div>
+        <div class="stat-sub">${job.running ? `${escapeHtml(job.stage || '')} ${job.done || 0}/${job.total || 0}` : `每天 ${settings.highlight_schedule_time} 自动生成`}</div>
+        ${job.running ? `<div class="bar mt-2"><i style="width:${job.percent || 0}%"></i></div>` : ''}</div>
+      <div class="glass p-4"><div class="stat-label">缺失天数</div>
+        <div class="stat-num ${missing.count ? 'warn' : 'ok'}">${missing.count} <small>天</small></div>
+        <div class="stat-sub">${missing.count ? `${missing.missing[0]} 至 ${missing.missing[missing.missing.length - 1]}` : '全部日期已生成'}</div></div>
+      <div class="glass p-4 cursor-pointer" onclick="navigate('recordings')"><div class="stat-label">录像总量</div>
+        <div class="stat-num">${stats.total_size_gb} <small>GB</small></div>
+        <div class="stat-sub">保留 ${stats.retention_days} 天 · ${stats.total_recordings} 个片段</div></div>
+      <div class="glass p-4"><div class="stat-label">存储空间</div>
+        <div class="stat-num">${diskPct != null ? diskPct + '<small>%</small>' : '—'}</div>
+        <div class="stat-sub">${stats.disk_free_gb != null ? `可用 ${stats.disk_free_gb} GB / 共 ${stats.disk_total_gb} GB` : '无法读取'}</div></div>
+      <div class="glass p-4"><div class="stat-label">录制状态</div>
+        <div class="stat-num ${health.recording ? 'ok' : 'warn'}">${health.recording ? '● 录像中' : '● 已停止'}</div>
+        <div class="stat-sub">${escapeHtml(settings.camera_name || '未设置摄像头')}</div>
+        <button onclick="toggleRecording()" class="btn mt-2 text-xs px-3 py-1.5 rounded-full ${health.recording ? 'bg-red-500/20 text-red-300 hover:bg-red-500/30' : 'grad-btn'}">${health.recording ? '■ 停止录制' : '● 开始录制'}</button></div>
+    </div>
+    <div class="dash-grid">
+      <div class="glass p-4">
+        <div id="dash-calendar"></div>
+        ${missing.count ? `<button onclick="backfillMissing(${JSON.stringify(missing.missing).replace(/"/g, '&quot;')})" class="btn grad-btn text-xs px-4 py-2 mt-3">一键补生成 ${missing.count} 天</button>` : ''}
+      </div>
+      <div class="glass p-4">
+        <div class="card-title">精华视频 · 最近</div>
+        <div class="flex flex-col gap-1.5">
+          ${(missing.missing || []).slice(-3).reverse().map(missingItemHtml).join('')}
+          ${(highlights.items || []).map(hlItemHtml).join('') || '<div class="text-sm text-[#a8abd6] py-8 text-center">暂无精华视频</div>'}
+        </div>
+        <button onclick="navigate('highlights')" class="btn text-xs text-[#b3a8ff] mt-3 hover:text-white">查看全部精华 →</button>
+      </div>
+      <div class="glass p-4 dash-side">
+        <div class="card-title">任务与状态</div>
+        <div class="kv-row"><span>精华生成</span>${job.running ? `<span class="pill p-run">${job.percent || 0}%</span>` : '<span class="pill p-ok">空闲</span>'}</div>
+        ${job.running ? `<div class="bar my-2"><i style="width:${job.percent || 0}%"></i></div><div class="stat-sub">${escapeHtml(job.stage || '')} ${escapeHtml(job.current || '')}</div>` : ''}
+        <div class="kv-row"><span>补生成队列</span><span>${missing.count} 天待处理</span></div>
+        <div class="kv-row"><span>每日生成</span><span>${settings.highlight_enabled ? settings.highlight_schedule_time : '已关闭'}</span></div>
+        <div class="kv-row"><span>精华总数</span><span>${highlights.total} 个</span></div>
+        <div class="kv-row"><span>摄像头</span><span class="truncate max-w-[150px]" title="${escapeHtml(settings.camera_name || '')}">${escapeHtml(settings.camera_name || '未设置')}</span></div>
+        <div class="kv-row"><span>版本</span><span>v${health.version || '1.0.0'}</span></div>
+      </div>
+    </div>`;
+    renderCalendar('dash-calendar');
+    if (job.running && !document.getElementById('job-panel')) openJobPanel('highlight');
+  } catch (e) { el.innerHTML = `<div class="text-red-300 text-center py-20">加载失败: ${e.message}</div>`; }
+}
+
+// ══════════ 录制控制 ══════════
 window.toggleRecording = async function() {
   try {
     const h = await API.get('/api/health');
@@ -342,58 +418,38 @@ function strategyLabel(s) {
 }
 
 async function renderHighlights(el) {
-   el.innerHTML = '<div class="text-timecut-400 text-center py-20"><div class="animate-spin w-8 h-8 border-2 border-accent-500 border-t-transparent rounded-full mx-auto mb-3"></div>加载中...</div>';
-   try {
-     const data = await API.get('/api/highlights?page_size=50&sort=desc');
-     el.innerHTML = `
-       <div class="mb-4 flex items-center gap-3">
-         <h3 class="text-sm font-semibold text-timecut-300">精华视频</h3>
-         <span class="text-xs text-timecut-500">共 ${data.total} 个</span>
-         <span class="ml-auto flex items-center gap-2">
-           <input type="date" id="highlight-date" class="text-xs bg-timecut-800 border border-timecut-700 rounded-lg px-2 py-2 text-timecut-200" title="指定日期补生成（留空=最近一天）">
-           <button onclick="triggerHighlight()" class="btn text-xs bg-accent-600 hover:bg-accent-500 text-white px-4 py-2 rounded-lg">手动生成精华视频</button>
-         </span>
-       </div>
-       <div id="missing-banner"></div>
-       ${data.items?.length ? `
-      <div class="video-grid">
-        ${data.items.map(h => `
-          <div class="bg-timecut-800 rounded-xl border border-timecut-700 overflow-hidden">
-            <div class="relative group cursor-pointer" onclick="playHighlight(${h.id}, '${h.date}')">
-              <img src="/api/highlights/${h.id}/thumbnail" class="w-full aspect-video object-cover" loading="lazy" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 320 180%22><rect fill=%22%230f172a%22 width=%22320%22 height=%22180%22/><text x=%22160%22 y=%2295%22 fill=%22%23475569%22 font-size=%2214%22 text-anchor=%22middle%22>暂无预览</text></svg>'">
-              <div class="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                <div class="w-14 h-14 rounded-full bg-white/90 flex items-center justify-center">
-                  <svg class="w-6 h-6 text-black ml-1" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-                </div>
-              </div>
-            </div>
-            <div class="p-4">
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-sm font-medium text-timecut-200">${h.date}</span>
-                <span class="text-xs text-timecut-500">${h.duration_min} 分钟</span>
-              </div>
-              <div class="text-xs text-timecut-500 mb-3">拼接 ${h.clip_count} 个片段 · ${h.file_size_mb} MB · ${strategyLabel(h.strategy)}</div>
-              <div class="flex gap-2">
-                <button onclick="playHighlight(${h.id}, '${h.date}')" class="btn flex-1 text-center text-xs bg-accent-600 hover:bg-accent-500 text-white px-3 py-2 rounded-lg">播放</button>
-                <button onclick="deleteHighlight(${h.id})" class="btn text-xs bg-red-600/20 hover:bg-red-600/30 text-red-400 px-3 py-2 rounded-lg">删除</button>
-              </div>
-            </div>
-          </div>
-        `).join('')}
-      </div>` : '<div class="text-timecut-500 text-center py-16 bg-timecut-800 rounded-xl border border-timecut-700"><svg class="w-12 h-12 mx-auto mb-3 text-timecut-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>暂无精华视频</div>'}
-    `;
-    // 缺失日期提示 + 一键补生成
-    try {
-      const m = await API.get('/api/highlights/missing');
-      const banner = document.getElementById('missing-banner');
-      if (banner && m.count > 0) {
-        banner.innerHTML = `<div class="mb-4 flex items-center gap-3 bg-amber-600/15 border border-amber-600/40 rounded-xl px-4 py-3">
-          <span class="text-xs text-amber-300">有 ${m.count} 天有录像但缺精华视频：${m.missing.join('、')}</span>
-          <button onclick="backfillMissing(${JSON.stringify(m.missing).replace(/"/g, '&quot;')})" class="btn ml-auto text-xs bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded-lg">一键补生成</button>
-        </div>`;
-      }
-    } catch (e) { /* 忽略 */ }
-    // 若已有生成任务在运行，自动弹出进度面板
+  el.innerHTML = '<div class="text-center py-20 text-[#a8abd6]"><div class="animate-spin w-8 h-8 border-2 border-[#7c6cff] border-t-transparent rounded-full mx-auto mb-3"></div>加载中...</div>';
+  try {
+    const [data, missing] = await Promise.all([
+      API.get('/api/highlights?page_size=100&sort=desc'),
+      API.get('/api/highlights/missing').catch(() => ({ missing: [], count: 0 })),
+    ]);
+    const rows = [
+      ...(missing.missing || []).slice().reverse().map(date => ({ date, missing: true })),
+      ...(data.items || []).map(h => ({ date: h.date, h })),
+    ].sort((a, b) => b.date.localeCompare(a.date));
+    el.innerHTML = `
+    <div class="hl-grid">
+      <div class="glass p-4">
+        <div id="hl-calendar"></div>
+        <div class="flex gap-2 mt-3 flex-wrap">
+          ${missing.count ? `<button onclick="backfillMissing(${JSON.stringify(missing.missing).replace(/"/g, '&quot;')})" class="btn grad-btn text-xs px-4 py-2">一键补生成 ${missing.count} 天</button>` : ''}
+          <button onclick="triggerHighlight()" class="btn text-xs px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white">生成最近一天</button>
+        </div>
+        <div class="stat-sub mt-3">点日历上的黄色日期生成该日精华，绿色日期直接播放。</div>
+      </div>
+      <div class="glass p-4">
+        <div class="flex items-center gap-3 mb-3">
+          <span class="card-title" style="margin:0">精华视频</span>
+          <span class="text-xs text-[#a8abd6]">已生成 ${data.total} 个${missing.count ? ` · <span class="warn">${missing.count} 天未生成</span>` : ''}</span>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          ${rows.length ? rows.map(r => r.missing ? missingItemHtml(r.date) : hlItemHtml(r.h)).join('')
+            : '<div class="text-sm text-[#a8abd6] py-12 text-center">暂无精华视频</div>'}
+        </div>
+      </div>
+    </div>`;
+    renderCalendar('hl-calendar');
     try {
       const [j, d] = await Promise.all([
         API.get('/api/highlights/job'),
@@ -404,7 +460,7 @@ async function renderHighlights(el) {
         else if (d.running) openJobPanel('diary');
       }
     } catch (e) { /* 忽略 */ }
-  } catch (e) { el.innerHTML = `<div class="text-red-400 text-center py-20">加载失败: ${e.message}</div>`; }
+  } catch (e) { el.innerHTML = `<div class="text-red-300 text-center py-20">加载失败: ${e.message}</div>`; }
 }
 
 window.playHighlight = function(id, dateStr) {
@@ -418,7 +474,7 @@ window.playHighlight = function(id, dateStr) {
 };
  
  window.triggerHighlight = async function() {
-  const d = document.getElementById('highlight-date')?.value;
+  const d = null;
   if (!confirm(d ? `生成 ${d} 的精华视频？可能需要几分钟。` : '手动生成精华视频：将分析最近一天有录像的文件，可能需要几分钟，确定继续？')) return;
   try {
     const res = await fetch('/api/highlights/trigger' + (d ? `?date=${d}` : ''), { method: 'POST' });
@@ -455,7 +511,7 @@ function openJobPanel(kind) {
   let panel = document.getElementById('job-panel');
   if (!panel) {
     document.body.insertAdjacentHTML('beforeend', `
-      <div id="job-panel" class="fixed bottom-4 right-4 z-40 w-[400px] max-w-[92vw] bg-timecut-900 border border-timecut-700 rounded-xl shadow-2xl overflow-hidden">
+      <div id="job-panel" class="fixed bottom-4 right-4 z-40 w-[400px] max-w-[92vw] glass shadow-2xl overflow-hidden">
         <div class="flex items-center justify-between px-3 py-2 border-b border-timecut-700">
           <span class="text-xs font-medium text-timecut-200">生成任务</span>
           <button onclick="closeJobPanel()" class="text-timecut-500 hover:text-timecut-300 text-lg leading-none px-1">✕</button>
