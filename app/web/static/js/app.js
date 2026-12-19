@@ -167,7 +167,7 @@ function missingItemHtml(date) {
 
 // ══════════ 概览 ══════════
 async function renderDashboard(el) {
-  el.innerHTML = '<div class="text-center py-20 text-[#a8abd6]"><div class="animate-spin w-8 h-8 border-2 border-[#7c6cff] border-t-transparent rounded-full mx-auto mb-3"></div>加载中...</div>';
+  el.innerHTML = '<div class="text-center py-20 text-[#c3c6ea]"><div class="animate-spin w-8 h-8 border-2 border-[#7c6cff] border-t-transparent rounded-full mx-auto mb-3"></div>加载中...</div>';
   try {
     const [health, stats, highlights, settings, missing, job] = await Promise.all([
       API.get('/api/health'), API.get('/api/recordings/stats'),
@@ -211,7 +211,7 @@ async function renderDashboard(el) {
         <div class="card-title">精华视频 · 最近</div>
         <div class="flex flex-col gap-1.5">
           ${(missing.missing || []).slice(-3).reverse().map(missingItemHtml).join('')}
-          ${(highlights.items || []).map(hlItemHtml).join('') || '<div class="text-sm text-[#a8abd6] py-8 text-center">暂无精华视频</div>'}
+          ${(highlights.items || []).map(hlItemHtml).join('') || '<div class="text-sm text-[#c3c6ea] py-8 text-center">暂无精华视频</div>'}
         </div>
         <button onclick="navigate('highlights')" class="btn text-xs text-[#b3a8ff] mt-3 hover:text-white">查看全部精华 →</button>
       </div>
@@ -421,7 +421,7 @@ function strategyLabel(s) {
 }
 
 async function renderHighlights(el) {
-  el.innerHTML = '<div class="text-center py-20 text-[#a8abd6]"><div class="animate-spin w-8 h-8 border-2 border-[#7c6cff] border-t-transparent rounded-full mx-auto mb-3"></div>加载中...</div>';
+  el.innerHTML = '<div class="text-center py-20 text-[#c3c6ea]"><div class="animate-spin w-8 h-8 border-2 border-[#7c6cff] border-t-transparent rounded-full mx-auto mb-3"></div>加载中...</div>';
   try {
     const [data, missing] = await Promise.all([
       API.get('/api/highlights?page_size=100&sort=desc'),
@@ -446,11 +446,11 @@ async function renderHighlights(el) {
       <div class="glass p-4">
         <div class="flex items-center gap-3 mb-3">
           <span class="card-title" style="margin:0">精华视频</span>
-          <span class="text-xs text-[#a8abd6]">已生成 ${data.total} 个${missing.count ? ` · <span class="warn">${missing.count} 天未生成</span>` : ''}</span>
+          <span class="text-xs text-[#c3c6ea]">已生成 ${data.total} 个${missing.count ? ` · <span class="warn">${missing.count} 天未生成</span>` : ''}</span>
         </div>
         <div class="flex flex-col gap-1.5">
           ${rows.length ? rows.map(r => r.missing ? missingItemHtml(r.date) : hlItemHtml(r.h)).join('')
-            : '<div class="text-sm text-[#a8abd6] py-12 text-center">暂无精华视频</div>'}
+            : '<div class="text-sm text-[#c3c6ea] py-12 text-center">暂无精华视频</div>'}
         </div>
       </div>
     </div>`;
@@ -791,165 +791,157 @@ window.deleteHighlight = async function(id) {
  };
  
  // ══════════ 系统设置 ══════════
- async function renderSettings(el) {
-   el.innerHTML = '<div class="text-timecut-400 text-center py-20"><div class="animate-spin w-8 h-8 border-2 border-accent-500 border-t-transparent rounded-full mx-auto mb-3"></div>加载中...</div>';
-   try {
-     const [s, g] = await Promise.all([
-       API.get('/api/settings'),
-       API.get('/api/settings/go2rtc/streams').catch(() => ({streams: [], error: 'go2rtc 不可用'})),
-     ]);
-     el.innerHTML = `
-     <div class="max-w-3xl space-y-6">
-       <!-- 摄像头设置 -->
-       <div class="bg-timecut-800 rounded-xl p-5 border border-timecut-700">
-         <h3 class="text-sm font-semibold text-timecut-300 mb-4">摄像头设置</h3>
-         <div class="space-y-4">
-           <div><label class="block text-xs text-timecut-500 mb-1.5">摄像头名称</label><input id="s-name" class="w-full bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.camera_name || ''}"></div>
-           <div><label class="block text-xs text-timecut-500 mb-1.5">RTSP 地址</label><input id="s-rtsp" class="w-full bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 font-mono focus:outline-none focus:border-accent-500" value="${s.camera_rtsp_url || ''}" placeholder="rtsp://user:password@ip:554/stream"></div>
-           <div>
-             <div class="flex items-center justify-between mb-1.5">
-               <label class="text-xs text-timecut-500">go2rtc 视频流</label>
-               <div class="flex gap-2">
-                 <button onclick="openGo2RtcAdd()" class="btn text-xs bg-accent-600 hover:bg-accent-500 text-white px-2.5 py-1 rounded">＋ 添加摄像头</button>
-                 <button onclick="refreshGo2RtcStreams()" class="btn text-xs bg-timecut-700 hover:bg-timecut-600 text-timecut-300 px-2.5 py-1 rounded">刷新</button>
-               </div>
-             </div>
-             <div class="space-y-2 max-h-52 overflow-y-auto pr-1">
-               ${g.streams.map(st => {
-                 const inUse = !!s.camera_rtsp_url && s.camera_rtsp_url.endsWith('/' + st.name);
-                 return `
-                 <div class="flex items-center justify-between gap-2 bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2">
-                   <div class="min-w-0">
-                     <div class="text-xs text-timecut-200 flex items-center gap-1.5">${st.name} <span class="text-[10px] ${st.online ? 'text-green-400' : 'text-timecut-600'}">${st.online ? '●在线' : '○离线'}</span></div>
-                     <div class="text-[10px] text-timecut-500 font-mono truncate">${st.rtsp_url}</div>
-                   </div>
-                   <div class="flex items-center gap-1 shrink-0">
-                     <button onclick="deleteGo2RtcStream('${st.name}')" class="btn p-1.5 text-timecut-500 hover:text-red-400 rounded" title="删除该视频流">
-                       <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                     </button>
-                     ${inUse
-                       ? '<span class="text-xs text-green-400 px-2.5 py-1">● 使用中</span>'
-                       : `<button onclick="useGo2RtcStream('${st.rtsp_url}')" class="btn text-xs bg-accent-600 hover:bg-accent-500 text-white px-2.5 py-1 rounded">使用</button>`}
-                   </div>
-                 </div>`;
-               }).join('')}
-               ${!g.streams.length ? `<div class="text-xs text-timecut-500 text-center py-3">${g.error ? '⚠ ' + g.error : '暂无 go2rtc 视频流'}</div>` : ''}
-             </div>
-           </div>
-         </div>
-       </div>
- 
-       <!-- 录像设置 -->
-       <div class="bg-timecut-800 rounded-xl p-5 border border-timecut-700">
-         <h3 class="text-sm font-semibold text-timecut-300 mb-4">录像设置</h3>
-         <div class="space-y-4">
-           <div><label class="block text-xs text-timecut-500 mb-1.5">录像保留天数（超过此天数的旧录像自动删除）</label><input id="s-retention" type="number" min="1" max="365" class="w-32 bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.recording_retention_days}"></div>
-           <div><label class="block text-xs text-timecut-500 mb-1.5">分段时长（分钟）</label><input id="s-segment" type="number" min="5" max="1440" class="w-32 bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.recording_segment_minutes}"></div>
-         </div>
-       </div>
-
-       <!-- 录制规则 -->
-       <div class="bg-timecut-800 rounded-xl p-5 border border-timecut-700">
-         <h3 class="text-sm font-semibold text-timecut-300 mb-4">录制规则</h3>
-         <div class="space-y-4">
-           <div><label class="block text-xs text-timecut-500 mb-1.5">录制间隔（分钟，0 = 连续录制）</label>
-            <div class="flex items-center gap-3">
-              <input id="s-interval" type="number" min="0" max="1440" class="w-32 bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.recording_interval_minutes ?? 0}">
-              <span class="text-xs text-timecut-500">每录一段「分段时长」分钟后，间隔该分钟数再录下一段</span>
+function toggleHtml(id, fn, on) {
+  return `<button id="${id}" onclick="${fn}()" class="toggle ${on ? 'on' : ''}" role="switch" aria-checked="${!!on}"><span></span></button>`;
+}
+function flipToggle(id) {
+  const btn = document.getElementById(id);
+  if (!btn) return;
+  btn.classList.toggle('on');
+  btn.setAttribute('aria-checked', btn.classList.contains('on'));
+}
+async function renderSettings(el) {
+  el.innerHTML = '<div class="text-center py-20" style="color:#c3c6ea"><div class="animate-spin w-8 h-8 border-2 border-t-transparent rounded-full mx-auto mb-3" style="border-color:#7c6cff;border-top-color:transparent"></div>加载中...</div>';
+  try {
+    const [s, g] = await Promise.all([
+      API.get('/api/settings'),
+      API.get('/api/settings/go2rtc/streams').catch(() => ({streams: [], error: 'go2rtc 不可用'})),
+    ]);
+    const vaapi = (s.ffmpeg_hwaccel || '').toLowerCase() === 'vaapi';
+    el.innerHTML = `
+    <div class="set-grid">
+      <!-- 摄像头与直播 -->
+      <div class="glass set-card">
+        <div class="set-head"><h3>摄像头与直播</h3><span class="pill ${g.streams.some(st => st.online) ? 'p-ok' : 'p-warn'}">${g.streams.some(st => st.online) ? '流在线' : '流离线'}</span></div>
+        <div class="set-desc">go2rtc 负责实时直播；录像由摄像机转存 + 面板整理进入 recordings，这里不用填也能生成精华。</div>
+        <div class="field"><label>摄像头名称</label><input id="s-name" class="inp" value="${escapeHtml(s.camera_name || '')}"></div>
+        <div class="field"><label>RTSP 地址</label><input id="s-rtsp" class="inp font-mono" value="${escapeHtml(s.camera_rtsp_url || '')}" placeholder="rtsp://user:password@ip:554/stream">
+        <div class="hint">仅 RTSP 录制 / 直播取流时需要；瘦身模式下可留空。</div></div>
+        <div class="field">
+          <div class="flex items-center justify-between mb-2">
+            <label style="margin:0">go2rtc 视频流</label>
+            <div class="flex gap-2">
+              <button onclick="openGo2RtcAdd()" class="grad-btn text-xs px-3 py-1.5">＋ 添加摄像头</button>
+              <button onclick="refreshGo2RtcStreams()" class="ghost-btn">刷新</button>
             </div>
           </div>
-           <div class="grid grid-cols-2 gap-4">
-             <div><label class="block text-xs text-timecut-500 mb-1.5">每天开始录制</label><input id="s-start-time" type="time" class="w-full bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.recording_start_time || '00:00'}"></div>
-             <div><label class="block text-xs text-timecut-500 mb-1.5">每天结束录制</label><input id="s-end-time" type="time" class="w-full bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.recording_end_time || '23:59'}"></div>
-           </div>
-           <div class="text-xs text-timecut-500">支持跨午夜时段，如 22:00 至 06:00 表示夜间录制。</div>
-         </div>
-       </div>
- 
-       <!-- 精华设置 -->
-       <div class="bg-timecut-800 rounded-xl p-5 border border-timecut-700">
-         <h3 class="text-sm font-semibold text-timecut-300 mb-4">精华视频设置</h3>
-         <div class="space-y-4">
-           <div class="flex items-center gap-3"><label class="text-xs text-timecut-500">自动剪辑</label><button id="s-highlight-toggle" onclick="toggleHighlight()" class="btn relative w-12 h-6 rounded-full transition-colors ${s.highlight_enabled ? 'bg-accent-600' : 'bg-timecut-600'}"><span class="absolute left-0 top-0.5 w-5 h-5 bg-white rounded-full transition-transform ${s.highlight_enabled ? 'translate-x-[26px]' : 'translate-x-0.5'}"></span></button></div>
-           <div><label class="block text-xs text-timecut-500 mb-1.5">精华视频时长（分钟）</label><input id="s-hl-duration" type="number" min="1" max="30" class="w-32 bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.highlight_duration_minutes}"></div>
-          <div><label class="block text-xs text-timecut-500 mb-1.5">单段最多时长（秒，超长片段自动截取运动最密集段）</label><input id="s-hl-seg" type="number" min="5" max="120" class="w-32 bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.highlight_max_segment_seconds ?? 20}"></div>
-          <div class="flex items-center gap-3"><label class="text-xs text-timecut-500">只保留有人画面（YOLO 检测，无人时自动回退运动模式）</label><button id="s-yolo-toggle" onclick="toggleYolo()" class="btn relative w-12 h-6 rounded-full transition-colors ${s.yolo_enabled !== false ? 'bg-accent-600' : 'bg-timecut-600'}"><span class="absolute left-0 top-0.5 w-5 h-5 bg-white rounded-full transition-transform ${s.yolo_enabled !== false ? 'translate-x-[26px]' : 'translate-x-0.5'}"></span></button></div>
-          <div><label class="block text-xs text-timecut-500 mb-1.5">每小时最多片段数（让精华分散到全天）</label><input id="s-hl-perhour" type="number" min="1" max="10" class="w-32 bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.highlight_max_segments_per_hour ?? 2}"></div>
-           <div><label class="block text-xs text-timecut-500 mb-1.5">每日检测时间</label><input id="s-hl-time" type="time" class="w-36 bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.highlight_schedule_time}"></div>
-           <div><label class="block text-xs text-timecut-500 mb-1.5">运动检测灵敏度（1-100，越高越灵敏）</label>
-             <div class="flex items-center gap-3">
-               <input id="s-sensitivity" type="range" min="1" max="100" class="flex-1 accent-accent-500" value="${s.detection_sensitivity}">
-               <span class="text-xs text-timecut-400 w-8 text-right" id="sens-value">${s.detection_sensitivity}</span>
-             </div>
-           </div>
-           <div class="pt-4 border-t border-timecut-700">
-             <div class="text-xs font-semibold text-timecut-300 mb-3">精华筛选方式</div>
-             <div class="flex items-center gap-5 mb-3">
-               <label class="flex items-center gap-2 text-xs text-timecut-300 cursor-pointer"><input type="radio" name="s-ai-mode" id="s-ai-off" class="accent-accent-500" ${!s.ai_enabled ? 'checked' : ''} onchange="toggleAiConfig()">系统自动（运动检测）</label>
-               <label class="flex items-center gap-2 text-xs text-timecut-300 cursor-pointer"><input type="radio" name="s-ai-mode" id="s-ai-on" class="accent-accent-500" ${s.ai_enabled ? 'checked' : ''} onchange="toggleAiConfig()">大模型识别</label>
-             </div>
-             <div id="ai-config" class="space-y-3 ${s.ai_enabled ? '' : 'hidden'}">
-               <div><label class="block text-xs text-timecut-500 mb-1.5">API 地址（OpenAI 兼容）</label><input id="s-ai-url" class="w-full bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.ai_base_url || ''}" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"></div>
-               <div class="flex gap-3">
-                 <div class="flex-1"><label class="block text-xs text-timecut-500 mb-1.5">模型 ID</label><input id="s-ai-model" class="w-full bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.ai_model || ''}" placeholder="qwen-vl-plus"></div>
-                 <div class="flex-1"><label class="block text-xs text-timecut-500 mb-1.5">最大分析片段数</label><input id="s-ai-max" type="number" min="1" max="50" class="w-full bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.ai_max_segments ?? 20}"></div>
-               </div>
-               <div><label class="block text-xs text-timecut-500 mb-1.5">API Key</label><input id="s-ai-key" type="password" class="w-full bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.ai_api_key || ''}" placeholder="sk-..."></div>
-               <div class="flex items-center gap-3">
-                 <button onclick="testAiConnection()" class="btn bg-timecut-700 hover:bg-timecut-600 text-timecut-200 px-4 py-2 rounded-lg text-xs">测试连接</button>
-                 <span id="ai-test-result" class="text-xs text-timecut-500"></span>
-               </div>
-               <div class="text-[11px] text-timecut-500 leading-relaxed">大模型模式：对运动片段抽帧，调用多模态模型判断画面价值（人/车/包裹等），只分析分数最高的片段以控制成本。支持 OpenAI 兼容接口，如通义千问 qwen-vl、豆包等具有视觉理解能力的多模态模型。</div>
-             </div>
-           </div>
-           <div class="pt-4 border-t border-timecut-700">
-             <div class="text-xs font-semibold text-timecut-300 mb-3">日记（大模型记录当天画面）</div>
-             <div class="flex items-center gap-3"><label class="text-xs text-timecut-500">自动生成日记</label><button id="s-diary-toggle" onclick="toggleDiary()" class="btn relative w-12 h-6 rounded-full transition-colors ${s.diary_enabled ? 'bg-accent-600' : 'bg-timecut-600'}"><span class="absolute left-0 top-0.5 w-5 h-5 bg-white rounded-full transition-transform ${s.diary_enabled ? 'translate-x-[26px]' : 'translate-x-0.5'}"></span></button></div>
-             <div class="flex items-center gap-3 mt-3"><label class="text-xs text-timecut-500">每日分析片段数</label><input id="s-diary-max" type="number" min="5" max="200" class="w-24 bg-timecut-900 border border-timecut-700 rounded-lg px-3 py-2 text-sm text-timecut-200 focus:outline-none focus:border-accent-500" value="${s.diary_max_segments ?? 50}"></div>
-             <div class="text-[11px] text-timecut-500 leading-relaxed mt-2">开启后每天与精华检测同时分析前一天录像：对运动片段抽帧，用大模型描述画面里的人在做什么，生成可直接阅读的日记文件（/data/diaries/日期.md）。「每日分析片段数」控制分析的运动片段数量上限（每个片段 1 次模型调用）。</div>
-           </div>
-         </div>
-       </div>
- 
-       <div class="flex gap-3">
-         <button onclick="saveSettings()" class="btn bg-accent-600 hover:bg-accent-500 text-white px-6 py-2.5 rounded-lg text-sm font-medium">保存设置</button>
-       </div>
-     </div>`;
- 
-     document.getElementById('s-sensitivity')?.addEventListener('input', function() {
-       document.getElementById('sens-value').textContent = this.value;
-     });
- 
-   } catch (e) { el.innerHTML = `<div class="text-red-400 text-center py-20">加载失败: ${e.message}</div>`; }
- }
- 
- window.toggleHighlight = function() {
-  const btn = document.getElementById('s-highlight-toggle');
-  const enabled = !btn.classList.contains('bg-accent-600');
-  btn.className = `btn relative w-12 h-6 rounded-full transition-colors ${enabled ? 'bg-accent-600' : 'bg-timecut-600'}`;
-  btn.querySelector('span').className = `absolute left-0 top-0.5 w-5 h-5 bg-white rounded-full transition-transform ${enabled ? 'translate-x-[26px]' : 'translate-x-0.5'}`;
-};
+          <div class="space-y-2" style="max-height:220px;overflow-y:auto;padding-right:4px">
+            ${g.streams.map(st => {
+              const inUse = !!s.camera_rtsp_url && s.camera_rtsp_url.endsWith('/' + st.name);
+              return `
+              <div class="stream-item">
+                <div class="min-w-0">
+                  <div class="text-[13px] flex items-center gap-2">${escapeHtml(st.name)} <span class="pill ${st.online ? 'p-ok' : 'p-warn'}">${st.online ? '在线' : '离线'}</span></div>
+                  <div class="text-[11px] font-mono truncate" style="color:#aeb2dc">${escapeHtml(st.rtsp_url)}</div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button onclick="deleteGo2RtcStream('${escapeHtml(st.name)}')" class="ghost-btn" style="padding:5px 8px" title="删除该视频流">🗑</button>
+                  ${inUse ? '<span class="pill p-ok">使用中</span>' : `<button onclick="useGo2RtcStream('${escapeHtml(st.rtsp_url)}')" class="grad-btn text-xs px-3 py-1.5">使用</button>`}
+                </div>
+              </div>`;
+            }).join('')}
+            ${!g.streams.length ? `<div class="text-xs text-center py-3" style="color:#c3c6ea">${g.error ? '⚠ ' + escapeHtml(g.error) : '暂无 go2rtc 视频流'}</div>` : ''}
+          </div>
+        </div>
+      </div>
 
-window.toggleRecordingEnabled = function() {
-  const btn = document.getElementById('s-recording-toggle');
-  const enabled = !btn.classList.contains('bg-accent-600');
-  btn.className = `btn relative w-12 h-6 rounded-full transition-colors ${enabled ? 'bg-accent-600' : 'bg-timecut-600'}`;
-  btn.querySelector('span').className = `absolute left-0 top-0.5 w-5 h-5 bg-white rounded-full transition-transform ${enabled ? 'translate-x-[26px]' : 'translate-x-0.5'}`;
-};
+      <!-- 系统与功能开关 -->
+      <div class="glass set-card">
+        <div class="set-head"><h3>系统与功能开关</h3><span class="pill p-run">瘦身模式</span></div>
+        <div class="set-desc">默认只做「每天扫录像拼精华」；录制和日记按需开启，平时零占用。</div>
+        <div class="switch-row">
+          <div><div class="sw-label">RTSP 录制</div><div class="sw-hint">关：不录制、不周期扫描，生成前按需扫一次。改动后重启容器生效。</div></div>
+          ${toggleHtml('s-recording-toggle', 'toggleRecordingEnabled', s.recording_enabled)}
+        </div>
+        <div class="switch-row">
+          <div><div class="sw-label">日记</div><div class="sw-hint">关：导航隐藏、不跑 AI 日记分析。开启需同时配大模型。</div></div>
+          ${toggleHtml('s-diary-toggle', 'toggleDiary', s.diary_enabled)}
+        </div>
+        <div class="switch-row">
+          <div><div class="sw-label">硬件解码</div><div class="sw-hint">${vaapi ? 'VAAPI 硬解已启用（.env 配置），场景检测走 GPU。' : '当前 CPU 解码；在 .env 设 TIMECUT_FFMPEG_HWACCEL=vaapi 并直通 /dev/dri 后重启生效。'}</div></div>
+          <span class="pill ${vaapi ? 'p-ok' : 'p-warn'}">${vaapi ? 'VAAPI' : 'CPU'}</span>
+        </div>
+        <div class="field" style="margin-top:12px"><label>日记每日分析片段数</label>
+          <input id="s-diary-max" type="number" min="5" max="200" class="inp inp-num" value="${s.diary_max_segments ?? 50}">
+          <div class="hint">每个片段 1 次模型调用，日记关闭时不生效。</div></div>
+      </div>
 
-window.toggleDiary = function() {
-  const btn = document.getElementById('s-diary-toggle');
-  const enabled = !btn.classList.contains('bg-accent-600');
-  btn.className = `btn relative w-12 h-6 rounded-full transition-colors ${enabled ? 'bg-accent-600' : 'bg-timecut-600'}`;
-  btn.querySelector('span').className = `absolute left-0 top-0.5 w-5 h-5 bg-white rounded-full transition-transform ${enabled ? 'translate-x-[26px]' : 'translate-x-0.5'}`;
-};
+      <!-- 精华生成 -->
+      <div class="glass set-card">
+        <div class="set-head"><h3>精华生成</h3><span class="pill ${s.highlight_enabled ? 'p-ok' : 'p-warn'}">${s.highlight_enabled ? '每天 ' + escapeHtml(s.highlight_schedule_time || '') : '已关闭'}</span></div>
+        <div class="set-desc">每天定时分析前一天录像，拼出精华视频并通知。</div>
+        <div class="switch-row">
+          <div><div class="sw-label">自动生成</div><div class="sw-hint">到点自动生成昨日精华，缺失自检另行提醒。</div></div>
+          ${toggleHtml('s-highlight-toggle', 'toggleHighlight', s.highlight_enabled)}
+        </div>
+        <div class="switch-row">
+          <div><div class="sw-label">只保留有人画面</div><div class="sw-hint">YOLO 人物检测，无人时自动回退运动模式。</div></div>
+          ${toggleHtml('s-yolo-toggle', 'toggleYolo', s.yolo_enabled !== false)}
+        </div>
+        <div class="field-row" style="margin-top:12px">
+          <div class="field"><label>每日生成时间</label><input id="s-hl-time" type="time" class="inp" value="${s.highlight_schedule_time}"></div>
+          <div class="field"><label>精华时长（分钟）</label><input id="s-hl-duration" type="number" min="1" max="30" class="inp" value="${s.highlight_duration_minutes}"></div>
+          <div class="field"><label>单段最多（秒）</label><input id="s-hl-seg" type="number" min="5" max="120" class="inp" value="${s.highlight_max_segment_seconds ?? 20}"><div class="hint">超长片段截取运动最密集段。</div></div>
+          <div class="field"><label>每小时最多片段</label><input id="s-hl-perhour" type="number" min="1" max="10" class="inp" value="${s.highlight_max_segments_per_hour ?? 2}"><div class="hint">让精华分散到全天。</div></div>
+        </div>
+        <div class="field"><label>运动检测灵敏度 <span id="sens-value" class="pill p-run" style="margin-left:4px">${s.detection_sensitivity}</span></label>
+          <div class="flex items-center gap-3"><span class="text-[11px]" style="color:#aeb2dc">迟钝</span>
+          <input id="s-sensitivity" type="range" min="1" max="100" class="slider" value="${s.detection_sensitivity}">
+          <span class="text-[11px]" style="color:#aeb2dc">灵敏</span></div></div>
+        <div class="field"><label>精华筛选方式</label>
+          <div class="seg">
+            <label><input type="radio" name="s-ai-mode" id="s-ai-off" ${!s.ai_enabled ? 'checked' : ''} onchange="toggleAiConfig()">系统自动（运动检测）</label>
+            <label><input type="radio" name="s-ai-mode" id="s-ai-on" ${s.ai_enabled ? 'checked' : ''} onchange="toggleAiConfig()">大模型识别</label>
+          </div>
+        </div>
+        <div id="ai-config" class="${s.ai_enabled ? '' : 'hidden'}">
+          <div class="field"><label>API 地址（OpenAI 兼容）</label><input id="s-ai-url" class="inp" value="${escapeHtml(s.ai_base_url || '')}" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"></div>
+          <div class="field-row">
+            <div class="field"><label>模型 ID</label><input id="s-ai-model" class="inp" value="${escapeHtml(s.ai_model || '')}" placeholder="qwen-vl-plus"></div>
+            <div class="field"><label>最大分析片段数</label><input id="s-ai-max" type="number" min="1" max="50" class="inp" value="${s.ai_max_segments ?? 20}"></div>
+          </div>
+          <div class="field"><label>API Key</label><input id="s-ai-key" type="password" class="inp" value="${escapeHtml(s.ai_api_key || '')}" placeholder="sk-...">
+          <div class="hint">对运动片段抽帧调用多模态模型判断画面价值，只分析分数最高的片段控制成本。</div></div>
+          <div class="flex items-center gap-3">
+            <button onclick="testAiConnection()" class="ghost-btn">测试连接</button>
+            <span id="ai-test-result" class="text-xs" style="color:#c3c6ea"></span>
+          </div>
+        </div>
+      </div>
 
-window.toggleYolo = function() {
-  const btn = document.getElementById('s-yolo-toggle');
-  const enabled = !btn.classList.contains('bg-accent-600');
-  btn.className = `btn relative w-12 h-6 rounded-full transition-colors ${enabled ? 'bg-accent-600' : 'bg-timecut-600'}`;
-  btn.querySelector('span').className = `absolute left-0 top-0.5 w-5 h-5 bg-white rounded-full transition-transform ${enabled ? 'translate-x-[26px]' : 'translate-x-0.5'}`;
-};
+      <!-- 通知 -->
+      <div class="glass set-card">
+        <div class="set-head"><h3>通知</h3><span class="pill ${(s.notify_serverchan_configured || s.notify_webhook_configured) ? 'p-ok' : 'p-warn'}">${(s.notify_serverchan_configured || s.notify_webhook_configured) ? '已配置' : '未配置'}</span></div>
+        <div class="set-desc">精华生成成功 / 失败 / 缺失时推送。密钥在 NAS 的 .env 里配置，界面只显示状态、不回传密钥。</div>
+        <div class="kv-row"><span>Server酱（微信）</span><span class="pill ${s.notify_serverchan_configured ? 'p-ok' : 'p-warn'}">${s.notify_serverchan_configured ? '已配置' : '未配置'}</span></div>
+        <div class="kv-row"><span>Webhook</span><span class="pill ${s.notify_webhook_configured ? 'p-ok' : 'p-warn'}">${s.notify_webhook_configured ? '已配置' : '未配置'}</span></div>
+        <div class="kv-row"><span>缺失自检</span><span>每天 07:00 检查并提醒</span></div>
+        <div class="hint" style="font-size:11px;color:#aeb2dc;line-height:1.6;margin-top:8px">配置方法见仓库 docs/通知配置.md：在 .env 填 SERVERCHAN_SENDKEY 后重启容器。</div>
+
+        <div class="set-head" style="margin-top:20px"><h3>录像保留</h3></div>
+        <div class="field-row">
+          <div class="field"><label>保留天数</label><input id="s-retention" type="number" min="1" max="365" class="inp" value="${s.recording_retention_days}"><div class="hint">超过天数的旧录像自动删除。</div></div>
+          <div class="field"><label>分段时长（分钟）</label><input id="s-segment" type="number" min="5" max="1440" class="inp" value="${s.recording_segment_minutes}"><div class="hint">仅 RTSP 录制开启时生效。</div></div>
+          <div class="field"><label>录制间隔（分钟）</label><input id="s-interval" type="number" min="0" max="1440" class="inp" value="${s.recording_interval_minutes ?? 0}"><div class="hint">0 = 连续录制。</div></div>
+          <div class="field"><label>录制时段</label>
+            <div class="flex items-center gap-2"><input id="s-start-time" type="time" class="inp" value="${s.recording_start_time || '00:00'}"><span style="color:#aeb2dc">至</span><input id="s-end-time" type="time" class="inp" value="${s.recording_end_time || '23:59'}"></div>
+            <div class="hint">支持跨午夜，如 22:00 至 06:00。</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="save-bar">
+      <button onclick="saveSettings()" class="grad-btn px-7 py-2.5 text-sm shadow-lg">保存设置</button>
+    </div>`;
+    document.getElementById('s-sensitivity')?.addEventListener('input', function() {
+      document.getElementById('sens-value').textContent = this.value;
+    });
+  } catch (e) { el.innerHTML = `<div class="text-center py-20" style="color:#ff9c9c">加载失败: ${escapeHtml(e.message)}</div>`; }
+}
+
+window.toggleHighlight = function() { flipToggle('s-highlight-toggle'); };
+window.toggleRecordingEnabled = function() { flipToggle('s-recording-toggle'); };
+window.toggleDiary = function() { flipToggle('s-diary-toggle'); };
+window.toggleYolo = function() { flipToggle('s-yolo-toggle'); };
 
 window.toggleAiConfig = function() {
   const cfg = document.getElementById('ai-config');
@@ -1063,12 +1055,12 @@ window.saveSettings = async function() {
      recording_interval_minutes: parseInt(document.getElementById('s-interval')?.value) || 0,
      recording_start_time: document.getElementById('s-start-time')?.value || '00:00',
      recording_end_time: document.getElementById('s-end-time')?.value || '23:59',
-     recording_enabled: document.getElementById('s-recording-toggle')?.classList.contains('bg-accent-600') || false,
-     highlight_enabled: document.getElementById('s-highlight-toggle')?.classList.contains('bg-accent-600'),
+     recording_enabled: document.getElementById('s-recording-toggle')?.classList.contains('on') || false,
+     highlight_enabled: document.getElementById('s-highlight-toggle')?.classList.contains('on'),
      highlight_duration_minutes: parseInt(document.getElementById('s-hl-duration')?.value),
      highlight_max_segment_seconds: parseInt(document.getElementById('s-hl-seg')?.value) || 20,
      highlight_max_segments_per_hour: parseInt(document.getElementById('s-hl-perhour')?.value) || 2,
-     yolo_enabled: document.getElementById('s-yolo-toggle')?.classList.contains('bg-accent-600'),
+     yolo_enabled: document.getElementById('s-yolo-toggle')?.classList.contains('on'),
      highlight_schedule_time: document.getElementById('s-hl-time')?.value,
      detection_sensitivity: parseInt(document.getElementById('s-sensitivity')?.value),
      ai_enabled: document.getElementById('s-ai-on')?.checked,
@@ -1076,7 +1068,7 @@ window.saveSettings = async function() {
      ai_model: document.getElementById('s-ai-model')?.value,
      ai_api_key: document.getElementById('s-ai-key')?.value,
      ai_max_segments: parseInt(document.getElementById('s-ai-max')?.value) || 20,
-    diary_enabled: document.getElementById('s-diary-toggle')?.classList.contains('bg-accent-600') || false,
+    diary_enabled: document.getElementById('s-diary-toggle')?.classList.contains('on') || false,
     diary_max_segments: parseInt(document.getElementById('s-diary-max')?.value) || 50,
    };
    try {
