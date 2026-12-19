@@ -308,7 +308,7 @@ function refreshLive() {
  async function renderRecordings(el) {
    el.innerHTML = '<div class="text-timecut-400 text-center py-20"><div class="animate-spin w-8 h-8 border-2 border-accent-500 border-t-transparent rounded-full mx-auto mb-3"></div>加载中...</div>';
    try {
-     const dates = (await API.get('/api/recordings/dates')).dates || [];
+     const dates = ((await API.get('/api/recordings/dates')).dates || []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
      if (!dates.length) {
        el.innerHTML = '<div class="text-timecut-500 text-center py-16 bg-timecut-800 rounded-xl border border-timecut-700">暂无录像文件</div>';
        return;
@@ -403,7 +403,7 @@ function refreshLive() {
    const m = document.getElementById('rec-m').value;
    const d = document.getElementById('rec-d').value;
    try {
-     const dates = (await API.get('/api/recordings/dates')).dates || [];
+     const dates = ((await API.get('/api/recordings/dates')).dates || []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
      // 年份变化后月份可能不可用，月份变化后日期可能不可用，自动回退到第一个可用项
      const months = [...new Set(dates.filter(x => x.startsWith(y + '-')).map(x => x.slice(5, 7)))].sort();
      const nm = months.includes(m) ? m : (months[0] || '');
