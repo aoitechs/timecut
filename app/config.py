@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     yolo_enabled: bool = True
     yolo_model_path: str = "/app/models/yolo11n.onnx"
     yolo_confidence: float = 0.4
+    yolo_workers: int = 4
+    # ── 分析提速（v1.3.0）──
+    # 两段式粗扫：只解关键帧判静止，空文件跳过精扫（TIMECUT_COARSE_SCAN 可覆盖）
+    coarse_scan_enabled: bool = True
+    # scene/YOLO 分析结果落盘缓存，补生成/重跑免重复分析
+    analysis_cache_enabled: bool = True
+    analyze_workers: int = 4
     # ── 通知（精华生成结果推送，见 docs/通知配置.md）──
     serverchan_sendkey: str = ""
     notify_webhook_url: str = ""
