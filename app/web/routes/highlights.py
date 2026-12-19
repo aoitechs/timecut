@@ -61,6 +61,31 @@ def list_highlights(page: int = Query(1, ge=1), page_size: int = Query(50, ge=1,
         session.close()
 
 
+
+@router.get("/calendar")
+def highlights_calendar(month: str = Query(..., pattern=r"^\d{4}-\d{2}$")):
+    """按月返回每天状态：highlight=有精华 / missing=有录像未生成 / none=无录像"""
+    import calendar as _cal
+    year, mon = int(month[:4]), int(month[5:7])
+    if not 1 <= mon <= 12:
+        raise HTTPException(400, "月份无效")
+    session = get_session()
+    try:
+        hl = {h.date: h.id for h in session.query(Highlight).filter(Highlight.date.like(month + "-%")).all()}
+    finally:
+        session.close()
+    rec_root = Path(settings.data_dir) / "recordings"
+    days = {}
+    for d in range(1, _cal.monthrange(year, mon)[1] + 1):
+        date = f"{month}-{d:02d}"
+        if date in hl:
+            days[date] = {"status": "highlight", "highlight_id": hl[date]}
+        elif (rec_root / date).is_dir() and any((rec_root / date).glob("*.mp4")):
+            days[date] = {"status": "missing"}
+        else:
+            days[date] = {"status": "none"}
+    return {"month": month, "days": days}
+
 @router.get("/{highlight_id}/thumbnail")
 def highlight_thumbnail(highlight_id: int):
     """返回精华视频缩略图（视频更新后自动重新生成）"""
