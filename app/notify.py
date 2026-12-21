@@ -47,8 +47,18 @@ def send_notify(title: str, desp: str = "") -> bool:
         ok = _post(url, data, "application/x-www-form-urlencoded") or ok
     webhook = getattr(settings, "notify_webhook_url", "") or ""
     if webhook:
-        data = json.dumps({"title": title, "desp": desp}, ensure_ascii=False).encode()
-        ok = _post(webhook, data, "application/json") or ok
+        if "ntfy" in webhook:
+            # ntfy：webhook 填 https://ntfy.sh/<topic>，按其 JSON 格式发布
+            topic = webhook.rstrip("/").rsplit("/", 1)[-1]
+            base = webhook.rstrip("/").rsplit("/", 1)[0]
+            data = json.dumps(
+                {"topic": topic, "title": title, "message": desp or title, "markdown": True},
+                ensure_ascii=False,
+            ).encode()
+            ok = _post(base + "/", data, "application/json") or ok
+        else:
+            data = json.dumps({"title": title, "desp": desp}, ensure_ascii=False).encode()
+            ok = _post(webhook, data, "application/json") or ok
     if not sendkey and not webhook:
         logger.debug("未配置通知渠道，跳过通知")
     return ok
